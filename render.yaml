@@ -1,0 +1,21 @@
+# Render Blueprint — deploy the YashXTrade FastAPI backend as a Docker web service.
+# (The service name below is left unchanged so an existing deployment keeps its URL.)
+# In Render: New + > Blueprint, point it at this repo, and it reads this file.
+services:
+  - type: web
+    name: rth26-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter            # note: the live model peaks at ~3 GB RAM while loading daily history
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Auth. Use a MongoDB Atlas SRV string and allow Render's egress IPs in
+      # the Atlas Network Access list, or connections will time out.
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: quantlabs
+      # Must be set — otherwise the server signs tokens with a public default.
+      - key: JWT_SECRET
+        generateValue: true  # Render generates a strong random value
