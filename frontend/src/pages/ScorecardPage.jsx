@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../config';
 import { getToken } from '../auth';
-import { useSettings, quantity, netPnl, topPicks, inr, signedInr, pct, timeOf } from '../live/money';
+import { useSettings, quantity, netPnl, topPicks, stopFor, stopHit, stopInfo, inr, signedInr, pct, timeOf } from '../live/money';
 
 const MIN_SAMPLE = 30;
 const STATUS = {
@@ -44,16 +44,25 @@ export default function ScorecardPage() {
             for (const sym of topPicks(list, settings.maxPicks)) chosen.add(`${day}:${sym}`);
         }
         const done = (data?.picks || []).filter(p => p.exit_price != null);
+        const k = settings.stopK;
         const rows = done.map(p => {
             const key = `${p.date}:${p.symbol}`;
             const n = Math.min(settings.maxPicks, byDay[p.date].length);
+            const stop = stopFor(p, k);
+            // Re-grade with *your* stop-loss using the worst price the pick reached.
+            const stopped = stopHit(p, k);
+            const exit = stopped ? stop : p.exit_price;
             let qty = 0;
-            if (settings.sizing === 'risk') qty = quantity(settings, p.entry, p.stop);
+            if (settings.sizing === 'risk') qty = quantity(settings, p.entry, stop);
             else if (chosen.has(key)) qty = Math.floor((settings.capital * settings.leverage) / n / p.entry);
-            return { ...p, qty, net: netPnl(qty, p.entry, p.exit_price, p.side) };
+            const ret = ((exit - p.entry) / p.entry) * (p.side === 'short' ? -1 : 1) * 100;
+            return { ...p, qty, stopped, exitK: exit, retK: ret, net: netPnl(qty, p.entry, exit, p.side) };
         });
         const total = rows.reduce((s, r) => s + r.net, 0);
-        return { byId: Object.fromEntries(rows.map(r => [`${r.date}:${r.symbol}`, r])), total, n: rows.length };
+        const avgRet = rows.length ? rows.reduce((s, r) => s + r.retK, 0) / rows.length : null;
+        const winRate = rows.length ? rows.filter(r => r.retK > 0).length / rows.length * 100 : null;
+        return { byId: Object.fromEntries(rows.map(r => [`${r.date}:${r.symbol}`, r])), total, n: rows.length,
+                 avgRet, winRate, stoppedN: rows.filter(r => r.stopped).length };
     }, [data, settings]);
 
     const s = data?.summary;
@@ -86,7 +95,7 @@ export default function ScorecardPage() {
                 </select>
                 <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>{loading ? 'Loading…' : '↻ Refresh'}</button>
                 <span className="muted" style={{ fontSize: 12 }}>
-                    ₹ figures use your settings: {inr(settings.capital, 0)} capital, {settings.leverage}× leverage,{' '}
+                    Graded with your stop-loss ({stopInfo(settings.stopK).label}). ₹ figures use {inr(settings.capital, 0)} capital, {settings.leverage}× leverage,{' '}
                     {settings.sizing === 'risk' ? `${settings.riskPct}% risk per pick` : `split across each day's top ${settings.maxPicks} picks`}.
                 </span>
             </div>
@@ -100,10 +109,10 @@ export default function ScorecardPage() {
             {s && (
                 <div className="metrics-grid">
                     <div className="metric-card"><div className="metric-label">Graded picks</div><div className="metric-value">{s.resolved}</div></div>
-                    <div className="metric-card"><div className="metric-label">Win rate</div><div className="metric-value">{s.win_rate != null ? `${s.win_rate}%` : '—'}</div></div>
-                    <div className="metric-card"><div className="metric-label">Avg return per pick</div><div className={`metric-value ${s.avg_return_pct > 0 ? 'positive' : s.avg_return_pct < 0 ? 'negative' : ''}`}>{s.avg_return_pct != null ? pct(s.avg_return_pct, 2) : '—'}</div></div>
+                    <div className="metric-card"><div className="metric-label">Win rate</div><div className="metric-value">{money.winRate != null ? `${money.winRate.toFixed(1)}%` : '—'}</div></div>
+                    <div className="metric-card"><div className="metric-label">Avg return per pick</div><div className={`metric-value ${money.avgRet > 0 ? 'positive' : money.avgRet < 0 ? 'negative' : ''}`}>{money.avgRet != null ? pct(money.avgRet, 2) : '—'}</div></div>
                     <div className="metric-card"><div className="metric-label">Net P&amp;L (your size)</div><div className={`metric-value ${money.total > 0 ? 'positive' : money.total < 0 ? 'negative' : ''}`}>{money.n ? signedInr(money.total) : '—'}</div></div>
-                    <div className="metric-card"><div className="metric-label">Closed 3:15 / Stopped</div><div className="metric-value" style={{ fontSize: 16 }}>{s.timeouts} / {s.stops}</div></div>
+                    <div className="metric-card"><div className="metric-label">Closed 3:15 / Stopped</div><div className="metric-value" style={{ fontSize: 16 }}>{money.n - money.stoppedN} / {money.stoppedN}</div></div>
                 </div>
             )}
 
@@ -122,15 +131,15 @@ export default function ScorecardPage() {
 
             {s && Object.keys(s.by_news || {}).length > 0 && (
                 <div className="card">
-                    <div className="card-title">Does the news check help?</div>
+                    <div className="card-title">Do news-confirmed picks really win more?</div>
                     <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
-                        Each pick's AI news verdict is saved at 9:15. If "against" picks do clearly worse over many days, it's
-                        worth skipping them.
+                        Each pick's news check is saved at 9:15. If "confirmed" clearly beats "model only" and "conflict" over
+                        many days, the news filter is earning its place; if not, it's noise.
                     </p>
                     <div className="table-wrap"><table>
-                        <thead><tr><th>News verdict at 9:15</th><th>Graded</th><th>Win rate</th><th>Avg return</th></tr></thead>
+                        <thead><tr><th>News check at 9:15</th><th>Graded</th><th>Win rate</th><th>Avg return (3σ stop)</th></tr></thead>
                         <tbody>{Object.entries(s.by_news).map(([k, v]) => (
-                            <tr key={k}><td>{k}</td><td>{v.n}</td><td>{v.win_rate}%</td>
+                            <tr key={k}><td>{{ confirmed: '✓ Confirmed', model_only: 'Model only', conflict: '⚠ Conflict' }[k] || k}</td><td>{v.n}</td><td>{v.win_rate}%</td>
                                 <td className={v.avg_return_pct > 0 ? 'up' : 'down'}>{pct(v.avg_return_pct, 3)}</td></tr>
                         ))}</tbody>
                     </table></div>
@@ -187,7 +196,7 @@ export default function ScorecardPage() {
                                     <td>{p.date}</td><td>{timeOf(p.published_at)}</td><td><strong>{p.symbol}</strong></td>
                                     <td>{p.side === 'short' ? 'Short' : 'Long'}</td><td>{pct(p.exp_net_pct)}</td><td>{inr(p.entry)}</td>
                                     <td>{inr(p.stop)}</td>
-                                    <td>{p.exit_price != null ? <>{inr(p.exit_price)} <small>{timeOf(p.exit_at)}</small></> : '—'}</td>
+                                    <td>{m ? <>{inr(m.exitK)} <small>{m.stopped ? 'your stop' : timeOf(p.exit_at)}</small></> : '—'}</td>
                                     <td><span className={`tag ${st.cls}`}>{st.text}</span></td>
                                     <td className={m ? (m.net >= 0 ? 'up' : 'down') : ''}>{m ? signedInr(m.net) : '—'}{p.return_pct != null && <small> ({pct(p.return_pct)})</small>}</td>
                                 </tr>

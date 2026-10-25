@@ -51,11 +51,35 @@ export function netPnl(qty, entry, exit, side = 'long') {
  * `expected` is the model's expected result at 3:15 PM after charges;
  * `atTarget` only exists for picks that carry a target.
  */
+/** Stop-loss options (safest first), with what each did in the 2025–26 hold-out backtest. */
+export const STOP_OPTIONS = [
+    { k: 1, label: 'Safe — 1σ', note: 'worst pick −8%, profit ≈ +0.43%/day, 12% of picks stopped' },
+    { k: 1.5, label: 'Balanced — 1.5σ', note: 'worst pick −10%, profit ≈ +0.48%/day, 7% of picks stopped' },
+    { k: 3, label: 'Max profit — 3σ', note: 'worst pick −18%, profit ≈ +0.50%/day, 2% of picks stopped' },
+];
+export const stopInfo = k => STOP_OPTIONS.find(o => o.k === Number(k)) || STOP_OPTIONS[1];
+
+/** Stop price for a pick at `k` × its daily volatility from the entry. */
+export function stopFor(pick, k) {
+    const sigma = (pick.sigma_pct ?? 0) / 100;
+    if (!sigma) return pick.stop;
+    const move = pick.entry * sigma * k;
+    return Math.round((pick.side === 'short' ? pick.entry + move : pick.entry - move) * 20) / 20;
+}
+
+/** Has this pick already moved against us by `k`σ (using its worst price so far)? */
+export function stopHit(pick, k) {
+    if (pick.worst == null || !pick.sigma_pct) return false;
+    const adverse = pick.side === 'short' ? (pick.worst - pick.entry) / pick.entry : (pick.entry - pick.worst) / pick.entry;
+    return adverse >= (pick.sigma_pct / 100) * k;
+}
+
 export function planFor(pick, settings, nPicks = 1, included = true) {
+    const stop = stopFor(pick, settings.stopK ?? 1.5);
     let qty = 0;
     if (included) {
         qty = settings.sizing === 'risk'
-            ? quantity(settings, pick.entry, pick.stop)
+            ? quantity(settings, pick.entry, stop)
             : Math.floor((settings.capital * settings.leverage) / Math.max(1, nPicks) / pick.entry);
     }
     const move = (pick.exp_ret ?? 0) * (pick.side === 'short' ? -1 : 1);
@@ -64,12 +88,14 @@ export function planFor(pick, settings, nPicks = 1, included = true) {
         cost: qty * pick.entry,
         expected: netPnl(qty, pick.entry, pick.entry * (1 + move), pick.side),
         atTarget: pick.target != null ? netPnl(qty, pick.entry, pick.target, pick.side) : null,
-        loss: netPnl(qty, pick.entry, pick.stop, pick.side),
+        stop,
+        stopPct: Math.abs(stop - pick.entry) / pick.entry * 100,
+        loss: netPnl(qty, pick.entry, stop, pick.side),
     };
 }
 
 const KEY = 'live_settings';
-const DEFAULTS = { capital: 10000, riskPct: 1, leverage: 1, sizing: 'split', maxPicks: 5 };
+const DEFAULTS = { capital: 10000, riskPct: 1, leverage: 1, sizing: 'split', maxPicks: 5, stopK: 1.5 };
 
 function load() {
     try {
@@ -79,10 +105,18 @@ function load() {
     }
 }
 
-/** The `maxPicks` picks with the biggest expected edge after costs get capital. */
+const TIER_RANK = { confirmed: 0, model_only: 1, conflict: 2 };
+
+/** Order picks: news-confirmed first, then model-only, then news conflicts;
+ *  within a tier, biggest expected edge after costs first. */
+export function rankPicks(picks) {
+    return [...picks].sort((a, b) =>
+        (TIER_RANK[a.tier] ?? 1) - (TIER_RANK[b.tier] ?? 1) || (b.exp_net_pct ?? 0) - (a.exp_net_pct ?? 0));
+}
+
+/** The `maxPicks` picks that get capital: confirmed first, never a news conflict. */
 export function topPicks(picks, maxPicks) {
-    const ranked = [...picks].sort((a, b) => (b.exp_net_pct ?? 0) - (a.exp_net_pct ?? 0));
-    return new Set(ranked.slice(0, maxPicks).map(p => p.symbol));
+    return new Set(rankPicks(picks).filter(p => p.tier !== 'conflict').slice(0, maxPicks).map(p => p.symbol));
 }
 
 /** Capital / risk / leverage, remembered in this browser. */
@@ -105,3 +139,15 @@ export const pct = (v, d = 2) =>
 
 export const timeOf = iso =>
     iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '—';
+
+/** Replay grading at the user's stop: did the day's high/low touch it? */
+export function replayResult(pick, k) {
+    const a = pick.actual;
+    if (!a) return null;
+    const stop = stopFor(pick, k);
+    const short = pick.side === 'short';
+    const hit = short ? a.high >= stop : a.low <= stop;
+    const exit = hit ? stop : a.close;
+    const net = ((exit - pick.entry) / pick.entry) * (short ? -1 : 1) * 100 - (pick.cost_pct ?? 0);
+    return { hit, exit, net };
+}

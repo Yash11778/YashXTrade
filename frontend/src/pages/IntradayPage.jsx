@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import FeedStatus from '../live/FeedStatus';
 import { useLive, useNow } from '../live/LiveFeed';
 import NewsPanel, { ago } from '../live/NewsPanel';
-import { useSettings, planFor, topPicks, inr, signedInr, pct } from '../live/money';
+import { useSettings, planFor, topPicks, rankPicks, stopHit, replayResult, STOP_OPTIONS, stopInfo, inr, signedInr, pct } from '../live/money';
 
 const MODE_BANNER = { replay: 'warn', closed: 'warn', starting: '', waiting: '', auction: 'info', live: '' };
 
@@ -20,7 +20,7 @@ function Settings({ settings, update }) {
                 <select className="form-select" value={settings.sizing}
                     onChange={e => update({ sizing: e.target.value })}>
                     <option value="split">Split capital across all picks (as tested)</option>
-                    <option value="risk">By risk to the disaster stop</option>
+                    <option value="risk">By risk to the stop-loss</option>
                 </select>
             </div>
             {settings.sizing === 'risk' && (
@@ -33,10 +33,17 @@ function Settings({ settings, update }) {
                 </div>
             )}
             <div className="form-group">
+                <label className="form-label">Stop-loss</label>
+                <select className="form-select" value={settings.stopK}
+                    onChange={e => update({ stopK: Number(e.target.value) })}>
+                    {STOP_OPTIONS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}
+                </select>
+            </div>
+            <div className="form-group">
                 <label className="form-label">Trade top</label>
                 <select className="form-select" value={settings.maxPicks}
                     onChange={e => update({ maxPicks: Number(e.target.value) })}>
-                    {[3, 5, 8, 10, 20].map(v => <option key={v} value={v}>{v} picks by edge</option>)}
+                    {[3, 5, 8, 10, 20].map(v => <option key={v} value={v}>{v} picks (confirmed first)</option>)}
                 </select>
             </div>
             <div className="form-group">
@@ -50,10 +57,11 @@ function Settings({ settings, update }) {
             </div>
             <p className="live-hint">
                 {settings.sizing === 'risk'
-                    ? <>Each pick is sized so hitting its disaster stop loses about <strong>{inr(settings.capital * settings.riskPct / 100, 0)}</strong>.</>
+                    ? <>Each pick is sized so hitting its stop-loss loses about <strong>{inr(settings.capital * settings.riskPct / 100, 0)}</strong>.</>
                     : <>{inr(settings.capital * settings.leverage, 0)} is shared equally by your top {settings.maxPicks} picks
                         (≈{inr(settings.capital * settings.leverage / settings.maxPicks, 0)} each).</>}
                 {' '}Fewer picks means each one matters more: the backtest averaged ~13 positions a day.
+                {' '}<strong>Stop-loss {stopInfo(settings.stopK).label}:</strong> {stopInfo(settings.stopK).note} (2025–26 backtest).
                 {settings.leverage > 1 && ' Leverage lets you trade more, which also makes losses bigger.'}
             </p>
         </div>
@@ -111,12 +119,39 @@ function ModelCard({ model }) {
     );
 }
 
+const TIER = {
+    confirmed: { cls: 'tag-green', text: '✓ Confirmed: model + news agree' },
+    model_only: { cls: 'tag', text: 'Model only (no clear news)' },
+    conflict: { cls: 'tag-red', text: '⚠ News conflicts: skipped for capital' },
+};
+
+function HoldWindow({ p, live }) {
+    const now = useNow(30000);
+    const exit = new Date(p.exit_by);
+    const mins = Math.round((exit.getTime() - now) / 60000);
+    const short = p.side === 'short';
+    return (
+        <div className="pick-hold">
+            <div>
+                <strong>{short ? 'Sell' : 'Buy'} at 9:15 AM</strong> (the open) → <strong>{short ? 'buy back' : 'sell'} at 3:15 PM</strong>
+                <span className="muted"> · hold about 6 hours</span>
+            </div>
+            {live && (mins > 0
+                ? <div className="pick-countdown">{short ? 'Buy back' : 'Sell'} in {Math.floor(mins / 60)}h {mins % 60}m</div>
+                : <div className="pick-countdown done">Time's up: square off now</div>)}
+            <div className="muted">Don't exit early for small moves; exit before 3:15 only if the stop-loss hits.</div>
+        </div>
+    );
+}
+
 function PickCard({ p, rank, settings, mode, nPicks, included }) {
     const [open, setOpen] = useState(false);
     const plan = planFor(p, settings, nPicks, included);
     const short = p.side === 'short';
     const live = mode === 'live';
     const a = p.actual;
+    const t = TIER[p.tier] || TIER.model_only;
+    const hit = live && stopHit(p, settings.stopK);
 
     return (
         <div className={`pick-card ${short ? 'is-short' : 'is-long'}`}>
@@ -125,6 +160,7 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
                 <a className="pick-symbol" href={`https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(p.symbol)}`}
                     target="_blank" rel="noreferrer">{p.symbol}</a>
                 <span className={`tag ${short ? 'tag-red' : 'tag-green'}`}>{short ? 'SELL first' : 'BUY'}</span>
+                <span className={`tag ${t.cls} tier-tag`}>{t.text}</span>
                 <span className="pick-score" title="Expected open→close return after this stock's costs">
                     {pct(p.exp_net_pct, 2)}
                 </span>
@@ -146,7 +182,7 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
                         : <strong className="muted">— <small>outside your top {settings.maxPicks}</small></strong>}
                 </div>
                 <div><span>Exit</span><strong>3:15 PM</strong></div>
-                <div><span>Disaster stop</span><strong className="down">{inr(p.stop)} <small>({short ? '+' : '−'}{p.stop_pct}%)</small></strong></div>
+                <div><span>Stop-loss</span><strong className="down">{inr(plan.stop)} <small>({short ? '+' : '−'}{plan.stopPct.toFixed(1)}%)</small></strong></div>
                 <div><span>Expected at 3:15</span><strong className={plan.expected >= 0 ? 'up' : 'down'}>{signedInr(plan.expected)}</strong></div>
                 <div><span>If stop hits</span><strong className="down">{signedInr(plan.loss)}</strong></div>
             </div>
@@ -161,17 +197,21 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
                 )}
             </div>
 
-            {a && (
-                <div className={`pick-actual ${a.net_pct >= 0 ? 'good' : 'bad'}`}>
-                    Actually: open {inr(a.open)} → close {inr(a.close)} = <strong>{pct(a.net_pct)}</strong> after costs
-                    {a.outcome === 'stop' && <> · disaster stop hit</>}
-                </div>
-            )}
+            {a && (() => {
+                const r = replayResult(p, settings.stopK);
+                return (
+                    <div className={`pick-actual ${r.net >= 0 ? 'good' : 'bad'}`}>
+                        Actually: open {inr(a.open)} → {r.hit ? <>your stop {inr(r.exit)}</> : <>close {inr(a.close)}</>} ={' '}
+                        <strong>{pct(r.net)}</strong> after costs
+                    </div>
+                );
+            })()}
             {p.status && p.status !== 'open' && (
                 <div className={`pick-actual ${p.r > 0 ? 'good' : 'bad'}`}>Closed: {p.status} at {inr(p.exit_price)} ({p.r}R)</div>
             )}
             <PickNews p={p} />
-            <div className="pick-time">Hold to <strong>3:15 PM</strong> and square off. Only exit early if the disaster stop hits.</div>
+            {hit && <div className="pick-actual bad">Your stop-loss level has been reached — exit this one now.</div>}
+            <HoldWindow p={p} live={live} />
 
             <button className="pick-why" onClick={() => setOpen(o => !o)}>{open ? 'Hide' : 'Why the model likes it'}</button>
             {open && <ul className="pick-reasons">{(p.why || []).map((r, i) => <li key={i}>{r}</li>)}</ul>}
@@ -179,21 +219,23 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
     );
 }
 
-const VERDICT = {
-    supports: { cls: 'tag-green', text: 'News supports this pick' },
-    against: { cls: 'tag-red', text: 'News goes against this pick' },
-    neutral: { cls: 'tag', text: 'News is neutral' },
-    none: { cls: 'tag', text: 'No stock-specific news' },
-};
+const WORD = { supports: 'up', against: 'down', neutral: 'muted', none: 'muted' };
 
 function PickNews({ p }) {
     const now = useNow(60000);
-    const v = p.news_verdict && VERDICT[p.news_verdict.verdict];
+    const v = p.news_verdict;
     const heads = p.headlines || [];
     if (!v && !heads.length && !p.news) return null;
     return (
         <div className="pick-newsbox">
-            {v && <div><span className={`tag ${v.cls}`}>{v.text}</span> <small className="muted">{p.news_verdict.reason}</small></div>}
+            {v && (
+                <div className="news-verdict">
+                    <span>Own news: <strong className={WORD[v.stock_news]}>{v.stock_news ?? '—'}</strong></span>
+                    <span>World news for its sector: <strong className={WORD[v.sector_impact]}>{v.sector_impact ?? '—'}</strong></span>
+                    <span>News score: <strong className={v.score > 0 ? 'up' : v.score < 0 ? 'down' : 'muted'}>{v.score > 0 ? '+' : ''}{v.score ?? 0}</strong> / 2</span>
+                    {v.reason && <small className="muted">{v.reason}</small>}
+                </div>
+            )}
             {p.news && (
                 <a className="pick-news" href={p.news.url} target="_blank" rel="noreferrer">📰 NSE filing {p.news.time}: {p.news.title}</a>
             )}
@@ -212,7 +254,7 @@ function Side({ title, hint, picks, settings, mode, nPicks, chosen }) {
             <div className="side-title"><h2>{title}</h2><span className="muted">{hint}</span></div>
             {!picks?.length
                 ? <p className="muted" style={{ fontSize: 13 }}>No stock's expected return beats its costs on this side.</p>
-                : <div className="pick-grid">{picks.map((p, i) => <PickCard key={p.symbol} p={p} rank={i + 1} settings={settings} mode={mode} nPicks={nPicks} included={chosen.has(p.symbol)} />)}</div>}
+                : <div className="pick-grid">{rankPicks(picks).map((p, i) => <PickCard key={p.symbol} p={p} rank={i + 1} settings={settings} mode={mode} nPicks={nPicks} included={chosen.has(p.symbol)} />)}</div>}
         </section>
     );
 }
@@ -222,7 +264,12 @@ export default function IntradayPage() {
     const [settings, update] = useSettings();
     const picks = state?.picks || {};
     const today = state?.today;
-    const rr = picks.replay_result;
+    const rr = picks.replay_result && (() => {
+        const avg = xs => xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null;
+        const res = side => (picks[side] || []).map(p => replayResult(p, settings.stopK).net);
+        return { long_avg_net_pct: avg(res('longs')), short_avg_net_pct: avg(res('shorts')),
+                 all_avg_net_pct: avg([...res('longs'), ...res('shorts')]) };
+    })();
     const all = [...(picks.longs || []), ...(picks.shorts || [])];
     const chosen = settings.sizing === 'risk' ? new Set(all.map(p => p.symbol)) : topPicks(all, settings.maxPicks);
     const nPicks = chosen.size;
@@ -245,6 +292,21 @@ export default function IntradayPage() {
             <Settings settings={settings} update={update} />
 
             {picks.note && <div className={`live-banner ${MODE_BANNER[picks.mode] || ''}`}>{picks.note}</div>}
+            {['auction', 'live', 'replay'].includes(picks.mode) && all.length > 0 && (
+                <div className="live-today">
+                    News check: <strong className="up">{all.filter(p => p.tier === 'confirmed').length} confirmed</strong> ·{' '}
+                    {all.filter(p => p.tier === 'model_only').length} model-only ·{' '}
+                    <span className="down">{all.filter(p => p.tier === 'conflict').length} conflict</span>
+                    <span className="muted"> — "confirmed" means the stock's news or today's world news for its sector points the
+                        same way as the model. It is not a guarantee, and its effect is measured on the Scorecard.</span>
+                    {picks.mode === 'replay' && (
+                        <div className="down" style={{ marginTop: 4 }}>
+                            In a replay the news check uses headlines written <em>after</em> that session (hindsight), so it looks
+                            better than it really is. Only the live 9:15 verdicts are a fair test.
+                        </div>
+                    )}
+                </div>
+            )}
             {['auction', 'live', 'replay'].includes(picks.mode) && nPicks > 0 && (
                 <div className="live-today">
                     Model's expected result for your {nPicks} chosen picks at 3:15 PM, after charges:{' '}
