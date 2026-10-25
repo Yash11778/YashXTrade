@@ -1,0 +1,1 @@
+"""YashXTrade API server."""
