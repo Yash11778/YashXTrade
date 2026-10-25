@@ -101,43 +101,68 @@ def stock_headlines(company: str, symbol: str) -> list[dict]:
 
 # ── Gemini read-out ───────────────────────────────────────────────────
 
-def analyze(global_news: list[dict], picks: list[dict]) -> dict | None:
-    """One Gemini call: overall mood + a verdict for each pick. Returns None
-    when no key is configured or the call fails (the page then just shows
-    headlines)."""
+def analyze(global_news: list[dict], picks: list[dict], context: dict | None = None) -> dict | None:
+    """One Gemini call: overall mood + for each pick (a) its own news and
+    (b) how today's world/Indian news hits its industry, combined into a
+    score from -2 (news strongly against the pick) to +2 (strongly for it).
+    Returns None when no key is configured or the call fails."""
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         return None
-    lines = "\n".join(f"- [{h['theme']}] {h['title']} ({h['source']})" for h in global_news[:30])
+    ctx = context or {}
+    lines = "\n".join(f"- [{h['theme']}] {h['title']} ({h['source']})" for h in global_news[:35])
     stocks = "\n".join(
-        f"{p['symbol']} ({'LONG' if p['side'] == 'long' else 'SHORT'}): "
-        + ("; ".join(h["title"] for h in p.get("headlines", [])) or "no recent headlines")
-        + (f"; NSE filing: {p['news']['title']}" if p.get("news") else "")
+        f"{p['symbol']} | {p.get('company') or ''} | industry: {p.get('industry') or 'unknown'} | "
+        f"{'LONG (profits if it rises)' if p['side'] == 'long' else 'SHORT (profits if it falls)'} | headlines: "
+        + ("; ".join(h["title"] for h in p.get("headlines", [])) or "none")
+        + (f" | NSE filing today: {p['news']['title']}" if p.get("news") else "")
         for p in picks)
-    prompt = f"""You are a market analyst for Indian equities (NSE). Today's global and Indian headlines:
+    prompt = f"""You are a sell-side analyst for Indian equities (NSE), judging today's intraday session.
+Market context: GIFT Nifty {ctx.get('gift', 'n/a')}, USD/INR {ctx.get('usdinr', 'n/a')}, India VIX {ctx.get('vix', 'n/a')}.
+
+Today's global and Indian headlines:
 {lines}
 
-Intraday picks from a quantitative model, each with its own recent headlines:
+Intraday picks from a quantitative model:
 {stocks}
+
+For each pick judge two things from the headlines only (do not invent facts):
+1. stock_news: does the stock's OWN news point the same way as its side?
+2. sector_impact: does today's world/Indian news (crude, rates, rupee, US/China, geopolitics, policy…) help or hurt
+   this INDUSTRY today, in the direction of the side? (e.g. a crude spike hurts paints/airlines/OMCs, helps upstream oil.)
+Then give score: -2 (news clearly against the pick) … 0 (no edge) … +2 (news clearly supports the pick).
 
 Return ONLY JSON:
 {{"mood": "risk-on" | "risk-off" | "mixed",
-  "mood_score": number from -1 (very negative for Indian stocks today) to 1 (very positive),
-  "drivers": [up to 3 short strings: the main global/Indian news drivers for today's Indian market],
-  "picks": {{"SYMBOL": {{"verdict": "supports" | "against" | "neutral" | "none",
-                        "reason": "one short sentence"}}}}}}
-"supports" = the stock's news points the same way as its side (good news for a LONG, bad news for a SHORT);
-"against" = the news points the other way; "none" = no relevant stock-specific news. Judge only from the headlines given."""
+  "mood_score": number -1..1 for Indian stocks today,
+  "drivers": [up to 3 short strings: today's main drivers],
+  "picks": {{"SYMBOL": {{"stock_news": "supports"|"against"|"neutral"|"none",
+                        "sector_impact": "supports"|"against"|"neutral",
+                        "score": integer -2..2,
+                        "reason": "one short sentence"}}}}}}"""
     try:
         r = requests.post(GEMINI, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
                           json={"contents": [{"parts": [{"text": prompt}]}],
                                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}},
-                          timeout=60)
+                          timeout=90)
         r.raise_for_status()
-        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        data = json.loads(text)
+        data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
     except (requests.RequestException, KeyError, IndexError, ValueError) as e:
         log.warning("gemini news analysis failed: %s", e)
         return None
+    for v in (data.get("picks") or {}).values():
+        v["tier"] = tier(v)
     data["generated_at"] = datetime.now(IST).isoformat()
     return data
+
+
+def tier(v: dict | None) -> str:
+    """confirmed = news actively agrees and nothing disagrees;
+    conflict = anything disagrees; model_only = news says nothing either way."""
+    if not v:
+        return "model_only"
+    against = v.get("stock_news") == "against" or v.get("sector_impact") == "against" or (v.get("score") or 0) < 0
+    if against:
+        return "conflict"
+    agrees = (v.get("score") or 0) >= 1 and "supports" in (v.get("stock_news"), v.get("sector_impact"))
+    return "confirmed" if agrees else "model_only"

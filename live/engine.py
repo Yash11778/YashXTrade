@@ -278,15 +278,19 @@ class LiveEngine:
         key = (tuple(sorted(p["symbol"] for p in picks)), int(now // 600))
         if key != self._news_key:
             enriched = [{**p, "headlines": self.stock_news.get(p["symbol"], (0, []))[1]} for p in picks]
-            view = await asyncio.to_thread(news_mod.analyze, self.global_news, enriched)
+            vix = (self.indices.get("INDIA VIX") or {}).get("last")
+            gift = self.market.get("gift_nifty") or {}
+            ctx = {"gift": f"{gift.get('last')} ({gift.get('pchange')}%)" if gift else None,
+                   "usdinr": (self.market.get("usdinr") or {}).get("last"), "vix": vix}
+            view = await asyncio.to_thread(news_mod.analyze, self.global_news, enriched, ctx)
             if view:
                 self.news_view = view
                 self._news_key = key
 
     def _with_news(self, p: dict) -> dict:
-        v = ((self.news_view or {}).get("picks") or {}).get(p["symbol"])
+        v = ((self.news_view or {}).get("picks") or {}).get(p["symbol"]) or p.get("news_verdict")
         return {**p, "headlines": self.stock_news.get(p["symbol"], (0, []))[1],
-                "news_verdict": v or p.get("news_verdict")}
+                "news_verdict": v, "tier": news_mod.tier(v) if v else p.get("tier", "model_only")}
 
     def _replay_now(self) -> datetime:
         d = self.session_day or now_ist().date()

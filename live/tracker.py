@@ -180,7 +180,7 @@ def summarize(rows: list[dict]) -> dict:
         s.pop("ret")
     by_news: dict[str, dict] = {}
     for r in done:
-        v = ((r.get("news_verdict") or {}).get("verdict")) or "unknown"
+        v = r.get("tier") or "model_only"
         s = by_news.setdefault(v, {"n": 0, "wins": 0, "ret": 0.0})
         s["n"] += 1
         s["wins"] += 1 if (r.get("r") or 0) > 0 else 0
