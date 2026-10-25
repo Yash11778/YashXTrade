@@ -51,36 +51,53 @@ export function netPnl(qty, entry, exit, side = 'long') {
  * `expected` is the model's expected result at 3:15 PM after charges;
  * `atTarget` only exists for picks that carry a target.
  */
-/** Stop-loss options (safest first), with what each did in the 2025–26 hold-out backtest. */
+/**
+ * Stop-loss options (safest first). The stop sits at 1.5 × the stock's daily
+ * volatility *or* the cap, whichever is closer. Numbers are the 2025–26
+ * hold-out backtest with the top 5 picks/day and at most 1/5 of capital per
+ * stock (quant/risk_v2.py).
+ */
 export const STOP_OPTIONS = [
-    { k: 1, label: 'Safe — 1σ', note: 'worst pick −8%, profit ≈ +0.43%/day, 12% of picks stopped' },
-    { k: 1.5, label: 'Balanced — 1.5σ', note: 'worst pick −10%, profit ≈ +0.48%/day, 7% of picks stopped' },
-    { k: 3, label: 'Max profit — 3σ', note: 'worst pick −18%, profit ≈ +0.50%/day, 2% of picks stopped' },
+    { id: 'safe', k: 1.5, cap: 0.02, label: 'Safe — max 2% loss per stock',
+      note: 'profit ≈ +0.52%/day, worst day −2.8% of capital' },
+    { id: 'balanced', k: 1.5, cap: 0.03, label: 'Balanced — max 3% loss per stock',
+      note: 'profit ≈ +0.60%/day, worst day −2.8% of capital' },
+    { id: 'wide', k: 1.5, cap: null, label: 'Wide — 1.5σ, no cap',
+      note: 'profit ≈ +0.66%/day, worst day −4.6% (−9.7% in 2018–24)' },
 ];
-export const stopInfo = k => STOP_OPTIONS.find(o => o.k === Number(k)) || STOP_OPTIONS[1];
+export const stopInfo = id => STOP_OPTIONS.find(o => o.id === id) || STOP_OPTIONS[1];
 
-/** Stop price for a pick at `k` × its daily volatility from the entry. */
-export function stopFor(pick, k) {
+function stopDistance(pick, id) {
+    const o = stopInfo(id);
     const sigma = (pick.sigma_pct ?? 0) / 100;
-    if (!sigma) return pick.stop;
-    const move = pick.entry * sigma * k;
+    const d = sigma ? o.k * sigma : (o.cap ?? 0.03);
+    return o.cap != null ? Math.min(d, o.cap) : d;
+}
+
+/** Stop price for a pick under the chosen stop-loss option. */
+export function stopFor(pick, id) {
+    const move = pick.entry * stopDistance(pick, id);
     return Math.round((pick.side === 'short' ? pick.entry + move : pick.entry - move) * 20) / 20;
 }
 
-/** Has this pick already moved against us by `k`σ (using its worst price so far)? */
-export function stopHit(pick, k) {
-    if (pick.worst == null || !pick.sigma_pct) return false;
+/** Has this pick already moved against us past its stop (using its worst price so far)? */
+export function stopHit(pick, id) {
+    if (pick.worst == null) return false;
     const adverse = pick.side === 'short' ? (pick.worst - pick.entry) / pick.entry : (pick.entry - pick.worst) / pick.entry;
-    return adverse >= (pick.sigma_pct / 100) * k;
+    return adverse >= stopDistance(pick, id);
 }
 
-export function planFor(pick, settings, nPicks = 1, included = true) {
-    const stop = stopFor(pick, settings.stopK ?? 1.5);
+/** Rupees per position in split mode: always 1/maxPicks of capital, so a
+ *  thin day leaves cash idle instead of piling into one or two stocks. */
+export const slotSize = settings => (settings.capital * settings.leverage) / Math.max(1, settings.maxPicks);
+
+export function planFor(pick, settings, included = true) {
+    const stop = stopFor(pick, settings.stopMode);
     let qty = 0;
     if (included) {
         qty = settings.sizing === 'risk'
             ? quantity(settings, pick.entry, stop)
-            : Math.floor((settings.capital * settings.leverage) / Math.max(1, nPicks) / pick.entry);
+            : Math.floor(slotSize(settings) / pick.entry);
     }
     const move = (pick.exp_ret ?? 0) * (pick.side === 'short' ? -1 : 1);
     return {
@@ -95,7 +112,7 @@ export function planFor(pick, settings, nPicks = 1, included = true) {
 }
 
 const KEY = 'live_settings';
-const DEFAULTS = { capital: 10000, riskPct: 1, leverage: 1, sizing: 'split', maxPicks: 5, stopK: 1.5 };
+const DEFAULTS = { capital: 10000, riskPct: 1, leverage: 1, sizing: 'split', maxPicks: 5, stopMode: 'balanced' };
 
 function load() {
     try {
@@ -141,10 +158,10 @@ export const timeOf = iso =>
     iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '—';
 
 /** Replay grading at the user's stop: did the day's high/low touch it? */
-export function replayResult(pick, k) {
+export function replayResult(pick, stopMode) {
     const a = pick.actual;
     if (!a) return null;
-    const stop = stopFor(pick, k);
+    const stop = stopFor(pick, stopMode);
     const short = pick.side === 'short';
     const hit = short ? a.high >= stop : a.low <= stop;
     const exit = hit ? stop : a.close;

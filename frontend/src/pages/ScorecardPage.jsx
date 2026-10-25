@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../config';
 import { getToken } from '../auth';
-import { useSettings, quantity, netPnl, topPicks, stopFor, stopHit, stopInfo, inr, signedInr, pct, timeOf } from '../live/money';
+import { useSettings, quantity, netPnl, topPicks, stopFor, stopHit, stopInfo, slotSize, inr, signedInr, pct, timeOf } from '../live/money';
 
 const MIN_SAMPLE = 30;
 const STATUS = {
@@ -44,17 +44,16 @@ export default function ScorecardPage() {
             for (const sym of topPicks(list, settings.maxPicks)) chosen.add(`${day}:${sym}`);
         }
         const done = (data?.picks || []).filter(p => p.exit_price != null);
-        const k = settings.stopK;
+        const k = settings.stopMode;
         const rows = done.map(p => {
             const key = `${p.date}:${p.symbol}`;
-            const n = Math.min(settings.maxPicks, byDay[p.date].length);
             const stop = stopFor(p, k);
             // Re-grade with *your* stop-loss using the worst price the pick reached.
             const stopped = stopHit(p, k);
             const exit = stopped ? stop : p.exit_price;
             let qty = 0;
             if (settings.sizing === 'risk') qty = quantity(settings, p.entry, stop);
-            else if (chosen.has(key)) qty = Math.floor((settings.capital * settings.leverage) / n / p.entry);
+            else if (chosen.has(key)) qty = Math.floor(slotSize(settings) / p.entry);
             const ret = ((exit - p.entry) / p.entry) * (p.side === 'short' ? -1 : 1) * 100;
             return { ...p, qty, stopped, exitK: exit, retK: ret, net: netPnl(qty, p.entry, exit, p.side) };
         });
@@ -95,7 +94,7 @@ export default function ScorecardPage() {
                 </select>
                 <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>{loading ? 'Loading…' : '↻ Refresh'}</button>
                 <span className="muted" style={{ fontSize: 12 }}>
-                    Graded with your stop-loss ({stopInfo(settings.stopK).label}). ₹ figures use {inr(settings.capital, 0)} capital, {settings.leverage}× leverage,{' '}
+                    Graded with your stop-loss ({stopInfo(settings.stopMode).label}). ₹ figures use {inr(settings.capital, 0)} capital, {settings.leverage}× leverage,{' '}
                     {settings.sizing === 'risk' ? `${settings.riskPct}% risk per pick` : `split across each day's top ${settings.maxPicks} picks`}.
                 </span>
             </div>

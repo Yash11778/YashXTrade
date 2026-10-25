@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import FeedStatus from '../live/FeedStatus';
 import { useLive, useNow } from '../live/LiveFeed';
 import NewsPanel, { ago } from '../live/NewsPanel';
-import { useSettings, planFor, topPicks, rankPicks, stopHit, replayResult, STOP_OPTIONS, stopInfo, inr, signedInr, pct } from '../live/money';
+import { useSettings, planFor, topPicks, rankPicks, stopHit, replayResult, slotSize, STOP_OPTIONS, stopInfo, inr, signedInr, pct } from '../live/money';
 
 const MODE_BANNER = { replay: 'warn', closed: 'warn', starting: '', waiting: '', auction: 'info', live: '' };
 
@@ -34,9 +34,9 @@ function Settings({ settings, update }) {
             )}
             <div className="form-group">
                 <label className="form-label">Stop-loss</label>
-                <select className="form-select" value={settings.stopK}
-                    onChange={e => update({ stopK: Number(e.target.value) })}>
-                    {STOP_OPTIONS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}
+                <select className="form-select" value={settings.stopMode}
+                    onChange={e => update({ stopMode: e.target.value })}>
+                    {STOP_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
                 </select>
             </div>
             <div className="form-group">
@@ -58,10 +58,10 @@ function Settings({ settings, update }) {
             <p className="live-hint">
                 {settings.sizing === 'risk'
                     ? <>Each pick is sized so hitting its stop-loss loses about <strong>{inr(settings.capital * settings.riskPct / 100, 0)}</strong>.</>
-                    : <>{inr(settings.capital * settings.leverage, 0)} is shared equally by your top {settings.maxPicks} picks
-                        (≈{inr(settings.capital * settings.leverage / settings.maxPicks, 0)} each).</>}
-                {' '}Fewer picks means each one matters more: the backtest averaged ~13 positions a day.
-                {' '}<strong>Stop-loss {stopInfo(settings.stopK).label}:</strong> {stopInfo(settings.stopK).note} (2025–26 backtest).
+                    : <>Each position gets {inr(slotSize(settings), 0)} (1/{settings.maxPicks} of {inr(settings.capital * settings.leverage, 0)}).
+                        On days with fewer good picks the rest stays in cash, so no single stock can sink the day.</>}
+                {' '}<strong>{stopInfo(settings.stopMode).label}:</strong> {stopInfo(settings.stopMode).note} — 2025–26 backtest
+                with top 5 picks. Expect losing streaks: the worst stretch in 2018–24 was −16.5% before recovering.
                 {settings.leverage > 1 && ' Leverage lets you trade more, which also makes losses bigger.'}
             </p>
         </div>
@@ -144,14 +144,14 @@ function HoldWindow({ p, live }) {
     );
 }
 
-function PickCard({ p, rank, settings, mode, nPicks, included }) {
+function PickCard({ p, rank, settings, mode, included }) {
     const [open, setOpen] = useState(false);
-    const plan = planFor(p, settings, nPicks, included);
+    const plan = planFor(p, settings, included);
     const short = p.side === 'short';
     const live = mode === 'live';
     const a = p.actual;
     const t = TIER[p.tier] || TIER.model_only;
-    const hit = live && stopHit(p, settings.stopK);
+    const hit = live && stopHit(p, settings.stopMode);
 
     return (
         <div className={`pick-card ${short ? 'is-short' : 'is-long'}`}>
@@ -198,7 +198,7 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
             </div>
 
             {a && (() => {
-                const r = replayResult(p, settings.stopK);
+                const r = replayResult(p, settings.stopMode);
                 return (
                     <div className={`pick-actual ${r.net >= 0 ? 'good' : 'bad'}`}>
                         Actually: open {inr(a.open)} → {r.hit ? <>your stop {inr(r.exit)}</> : <>close {inr(a.close)}</>} ={' '}
@@ -248,13 +248,13 @@ function PickNews({ p }) {
     );
 }
 
-function Side({ title, hint, picks, settings, mode, nPicks, chosen }) {
+function Side({ title, hint, picks, settings, mode, chosen }) {
     return (
         <section style={{ marginBottom: 20 }}>
             <div className="side-title"><h2>{title}</h2><span className="muted">{hint}</span></div>
             {!picks?.length
                 ? <p className="muted" style={{ fontSize: 13 }}>No stock's expected return beats its costs on this side.</p>
-                : <div className="pick-grid">{rankPicks(picks).map((p, i) => <PickCard key={p.symbol} p={p} rank={i + 1} settings={settings} mode={mode} nPicks={nPicks} included={chosen.has(p.symbol)} />)}</div>}
+                : <div className="pick-grid">{rankPicks(picks).map((p, i) => <PickCard key={p.symbol} p={p} rank={i + 1} settings={settings} mode={mode} included={chosen.has(p.symbol)} />)}</div>}
         </section>
     );
 }
@@ -266,7 +266,7 @@ export default function IntradayPage() {
     const today = state?.today;
     const rr = picks.replay_result && (() => {
         const avg = xs => xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null;
-        const res = side => (picks[side] || []).map(p => replayResult(p, settings.stopK).net);
+        const res = side => (picks[side] || []).map(p => replayResult(p, settings.stopMode).net);
         return { long_avg_net_pct: avg(res('longs')), short_avg_net_pct: avg(res('shorts')),
                  all_avg_net_pct: avg([...res('longs'), ...res('shorts')]) };
     })();
@@ -274,7 +274,7 @@ export default function IntradayPage() {
     const chosen = settings.sizing === 'risk' ? new Set(all.map(p => p.symbol)) : topPicks(all, settings.maxPicks);
     const nPicks = chosen.size;
     const expectedToday = all.filter(p => chosen.has(p.symbol))
-        .reduce((sum, p) => sum + planFor(p, settings, nPicks, true).expected, 0);
+        .reduce((sum, p) => sum + planFor(p, settings, true).expected, 0);
 
     return (
         <>
@@ -333,8 +333,8 @@ export default function IntradayPage() {
 
             {['auction', 'live', 'replay'].includes(picks.mode) && (
                 <>
-                    <Side title="Buy (long)" hint="Expected to rise from the open" picks={picks.longs} settings={settings} mode={picks.mode} nPicks={nPicks} chosen={chosen} />
-                    <Side title="Sell first (short)" hint="Expected to fall from the open — buy back before 3:15 PM" picks={picks.shorts} settings={settings} mode={picks.mode} nPicks={nPicks} chosen={chosen} />
+                    <Side title="Buy (long)" hint="Expected to rise from the open" picks={picks.longs} settings={settings} mode={picks.mode} chosen={chosen} />
+                    <Side title="Sell first (short)" hint="Expected to fall from the open — buy back before 3:15 PM" picks={picks.shorts} settings={settings} mode={picks.mode} chosen={chosen} />
                 </>
             )}
 
