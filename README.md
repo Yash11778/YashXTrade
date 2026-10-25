@@ -1,0 +1,59 @@
+# YashXTrade
+
+A private intraday desk for the Indian market (NSE). Every morning a LightGBM
+model scores every liquid NSE stock at the opening auction price and lists the
+ones whose expected open→close move beats their own trading costs — up to 10
+to buy and 10 to short-sell — then grades every pick live against real prices.
+
+No broker account is needed: data comes from NSE's public website endpoints
+(Sensex from Yahoo, because BSE blocks API access).
+
+## Pages
+
+| Page | What it shows |
+|---|---|
+| **Quant Picks** | The model's long/short list with entry (open), 3:15 PM exit, a 3σ disaster stop, expected return after costs, historical win rate for its score decile and the model's reasons. Position sizes and Dhan charges for your capital. |
+| **Index Desk** | Nifty 50 and Sensex: levels, opening range, option-chain stats (PCR, OI walls, max pain, ATM premiums). |
+| **Scorecard** | Every logged pick graded after the fact, by side, plus an entry-time study (open vs 9:15 / 9:20 / 9:30). |
+
+## The model
+
+Research lives in `quant/` and runs on `data_daily/` (2017 → 2026, ~2,300 NSE
+stocks) extended with NSE bhavcopies:
+
+1. `research.py` — 14 literature factors (gap reversal, short-term reversal,
+   momentum, volume shock, Yang–Zhang volatility, Amihud illiquidity, 52-week
+   high, beta…) and a walk-forward Fama–MacBeth baseline.
+2. `research_v2.py` — 27 features, walk-forward LightGBM retrained quarterly
+   with an embargo, per-stock Corwin–Schultz spread costs, a locked 2025–26
+   hold-out, Probabilistic / Deflated Sharpe ratios.
+3. `evaluate_v2.py`, `calibrate_v2.py` — cost-aware selection and forecast
+   calibration fitted on the development period only.
+4. `train_final.py` — trains the deployable model (`quant_models/lgbm_v2.txt`).
+
+Backtest of the live plan (enter at the open, exit at the close, 3σ stop,
+conservative costs): about +0.5%/day on the 2025–26 hold-out, ~13 picks/day,
+mostly shorts. These are backtest results with known limitations (entries at
+the opening auction price, survivorship bias, many variants tried) — the live
+Scorecard is the real test. Nothing here is investment advice.
+
+## Run locally
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env          # set MONGODB_URI and JWT_SECRET
+.venv/bin/uvicorn api.app:app --port 8000
+
+cd frontend && npm install && npm run dev   # http://127.0.0.1:5173
+```
+
+Rebuild the model:
+
+```bash
+.venv/bin/python -m quant.research_v2 --save-preds
+.venv/bin/python -m quant.evaluate_v2
+.venv/bin/python -m quant.calibrate_v2
+.venv/bin/python -m quant.train_final
+```
+
+The live engine needs ~3 GB of RAM while it loads daily history each morning.

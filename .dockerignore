@@ -1,0 +1,25 @@
+# Keep the backend image lean — data_daily/ and quant_models/lgbm_v2.* ARE needed.
+.git
+.venv
+venv
+env
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+
+# Frontend is deployed separately on Vercel
+frontend
+node_modules
+
+# Misc / large artifacts not needed at runtime
+*.png
+.vscode
+.idea
+*.log
+
+# Live desk cache (bhavcopies)
+live_cache/
+
+# Research artifacts (hundreds of MB, not used at runtime)
+quant_models/*.pkl

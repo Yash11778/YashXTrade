@@ -1,0 +1,35 @@
+# all the git ignores
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+*.log
+*.sqlite3
+*.db
+*.env
+*.env.*
+!.env.example
+*.bak
+*.backup
+*.tmp
+*.temp
+# Live desk cache (bhavcopies)
+live_cache/
+
+# Research artifacts (large)
+quant_models/*.pkl
+
+# Frontend build output (Vercel builds it)
+dist/
