@@ -115,11 +115,18 @@ class NSEClient:
         d = self._json("marketStatus")
         cm = next((m for m in d.get("marketState", []) if m.get("market") == "Capital Market"), {})
         status = cm.get("marketStatus", "Unknown")
+        gift = d.get("giftnifty") or {}
+        fx = next((m for m in d.get("marketState", []) if m.get("market") == "currencyfuture"), {})
         return {
             "open": status.lower() == "open",
             "status": status,
             "message": cm.get("marketStatusMessage", ""),
             "trade_date": cm.get("tradeDate", ""),
+            # GIFT Nifty trades overnight on NSE IX: the first read on how
+            # world markets will hit the Indian open.
+            "gift_nifty": {"last": gift.get("LASTPRICE"), "change": gift.get("DAYCHANGE"),
+                           "pchange": gift.get("PERCHANGE"), "time": gift.get("TIMESTMP")} if gift else None,
+            "usdinr": {"last": fx.get("last"), "time": fx.get("updated_time")} if fx.get("last") else None,
         }
 
     def stocks_traded(self) -> tuple[list[dict], str]:
@@ -193,6 +200,7 @@ class NSEClient:
             "bid": book.get("buyPrice1") or None,
             "ask": book.get("sellPrice1") or None,
             "industry": (q.get("secInfo") or {}).get("basicIndustry"),
+            "company": meta.get("companyName"),
             "updated": q.get("lastUpdateTime"),
         }
 

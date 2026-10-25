@@ -28,7 +28,7 @@ import time
 from collections import Counter
 from datetime import date, datetime
 
-from . import baseline as baseline_mod
+from . import baseline as baseline_mod, news as news_mod
 from .index_desk import analyze, parse_option_chain
 from .quant_desk import PER_SIDE, build_pick, candidates
 from .quant_scorer import QuantScorer
@@ -81,6 +81,11 @@ class LiveEngine:
         self.snapshot_ts = ""
 
         self.picks_state: dict = {"mode": "starting", "longs": [], "shorts": [], "note": "Loading the model…"}
+        self.global_news: list[dict] = []
+        self.global_news_at: datetime | None = None
+        self.stock_news: dict[str, tuple[float, list[dict]]] = {}   # symbol -> (fetched, headlines)
+        self.news_view: dict | None = None                           # Gemini read-out
+        self._news_key: tuple = ()
         self.desk: dict = {}
         self.errors: dict[str, dict] = {}
 
@@ -162,6 +167,11 @@ class LiveEngine:
             await self._job("desk", self._refresh_desk())
         if self._due("announcements", 90 if is_open else 900):
             await self._job("announcements", self._refresh_announcements())
+        in_session = self._in_session(now)
+        if self._due("news", 300 if in_session else 1800):
+            await self._job("news", self._refresh_global_news())
+        if self._picks() and self._due("pick_news", 60):
+            await self._job("pick_news", self._refresh_pick_news())
 
         if self.quant.ready() and self.prepared_day == self.session_day:
             if self._in_session(now):
@@ -238,6 +248,46 @@ class LiveEngine:
             })
         self.announcements = out
 
+    # ── news ──────────────────────────────────────────────────────────
+    def _picks(self) -> list[dict]:
+        return list(self.picks_state.get("longs") or []) + list(self.picks_state.get("shorts") or [])
+
+    async def _refresh_global_news(self) -> None:
+        self.global_news = await asyncio.to_thread(news_mod.global_headlines)
+        self.global_news_at = now_ist()
+
+    async def _refresh_pick_news(self) -> None:
+        """Headlines for every current pick (cached 10 min), then one Gemini
+        read-out whenever the set of picks or headlines changes (≤ every 10 min)."""
+        picks = self._picks()
+        now = time.monotonic()
+        sem = asyncio.Semaphore(4)
+
+        async def fetch(p):
+            cached = self.stock_news.get(p["symbol"])
+            if cached and now - cached[0] < 600:
+                return
+            async with sem:
+                try:
+                    heads = await asyncio.to_thread(news_mod.stock_headlines, p.get("company"), p["symbol"])
+                except SourceError:
+                    return
+            self.stock_news[p["symbol"]] = (now, heads)
+
+        await asyncio.gather(*(fetch(p) for p in picks))
+        key = (tuple(sorted(p["symbol"] for p in picks)), int(now // 600))
+        if key != self._news_key:
+            enriched = [{**p, "headlines": self.stock_news.get(p["symbol"], (0, []))[1]} for p in picks]
+            view = await asyncio.to_thread(news_mod.analyze, self.global_news, enriched)
+            if view:
+                self.news_view = view
+                self._news_key = key
+
+    def _with_news(self, p: dict) -> dict:
+        v = ((self.news_view or {}).get("picks") or {}).get(p["symbol"])
+        return {**p, "headlines": self.stock_news.get(p["symbol"], (0, []))[1],
+                "news_verdict": v or p.get("news_verdict")}
+
     def _replay_now(self) -> datetime:
         d = self.session_day or now_ist().date()
         return datetime(d.year, d.month, d.day, 15, 29, tzinfo=IST)
@@ -300,7 +350,7 @@ class LiveEngine:
         if self.market["open"]:
             late = _hm(now) > 9 * 60 + 20
             for p in sel["longs"] + sel["shorts"]:
-                await self.tracker.publish(p, now)
+                await self.tracker.publish(self._with_news(p), now)
             self._live_view(late_note=late)
             return
         self.picks_state = {
@@ -447,7 +497,16 @@ class LiveEngine:
                         "declines": sum(1 for r in eq if (r.get("pchange") or 0) < 0)},
             "ticker": [{"symbol": s, "ltp": bysym[s]["lastPrice"], "pchange": bysym[s]["pchange"]}
                        for s in TICKER if s in bysym],
-            "picks": self.picks_state,
+            "picks": {**self.picks_state,
+                      "longs": [self._with_news(p) for p in self.picks_state.get("longs") or []],
+                      "shorts": [self._with_news(p) for p in self.picks_state.get("shorts") or []]},
+            "news": {
+                "global": self.global_news,
+                "updated": self.global_news_at.isoformat() if self.global_news_at else None,
+                "view": {k: v for k, v in (self.news_view or {}).items() if k != "picks"} or None,
+                "gift_nifty": self.market.get("gift_nifty"),
+                "usdinr": self.market.get("usdinr"),
+            },
             "model": self.quant.info(),
             "desk": self.desk,
             "today": summarize(self.tracker.today()),

@@ -155,6 +155,7 @@ def build_pick(sym: str, row: pd.Series, side: str, quote: dict | None, feats: l
         "gap_pct": round(float(row["gap_raw"]) * 100, 2),
         "band_pct": round(band, 1) if band else None,
         "industry": q.get("industry"),
+        "company": q.get("company"),
         "why": explain(row, feats, side, calib, market_exp, sigma_median),
         "stop_pct": round(abs(entry - stop) / entry * 100, 2),
     }, ""

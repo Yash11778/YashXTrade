@@ -178,7 +178,19 @@ def summarize(rows: list[dict]) -> dict:
         s["win_rate"] = round(s["wins"] / s["n"] * 100, 1)
         s["avg_return_pct"] = round(s["ret"] / s["n"], 3)
         s.pop("ret")
+    by_news: dict[str, dict] = {}
+    for r in done:
+        v = ((r.get("news_verdict") or {}).get("verdict")) or "unknown"
+        s = by_news.setdefault(v, {"n": 0, "wins": 0, "ret": 0.0})
+        s["n"] += 1
+        s["wins"] += 1 if (r.get("r") or 0) > 0 else 0
+        s["ret"] += r.get("return_pct") or 0
+    for s in by_news.values():
+        s["win_rate"] = round(s["wins"] / s["n"] * 100, 1)
+        s["avg_return_pct"] = round(s["ret"] / s["n"], 3)
+        s.pop("ret")
     return {
+        "by_news": by_news,
         "total": len(rows),
         "open": len([r for r in rows if r.get("status") == "open"]),
         "resolved": len(done),
