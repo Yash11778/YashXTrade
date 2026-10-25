@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import FeedStatus from '../live/FeedStatus';
-import { useLive } from '../live/LiveFeed';
+import { useLive, useNow } from '../live/LiveFeed';
+import NewsPanel, { ago } from '../live/NewsPanel';
 import { useSettings, planFor, topPicks, inr, signedInr, pct } from '../live/money';
 
 const MODE_BANNER = { replay: 'warn', closed: 'warn', starting: '', waiting: '', auction: 'info', live: '' };
@@ -169,13 +170,38 @@ function PickCard({ p, rank, settings, mode, nPicks, included }) {
             {p.status && p.status !== 'open' && (
                 <div className={`pick-actual ${p.r > 0 ? 'good' : 'bad'}`}>Closed: {p.status} at {inr(p.exit_price)} ({p.r}R)</div>
             )}
-            {p.news && (
-                <a className="pick-news" href={p.news.url} target="_blank" rel="noreferrer">📰 {p.news.time} · {p.news.title}</a>
-            )}
+            <PickNews p={p} />
             <div className="pick-time">Hold to <strong>3:15 PM</strong> and square off. Only exit early if the disaster stop hits.</div>
 
             <button className="pick-why" onClick={() => setOpen(o => !o)}>{open ? 'Hide' : 'Why the model likes it'}</button>
             {open && <ul className="pick-reasons">{(p.why || []).map((r, i) => <li key={i}>{r}</li>)}</ul>}
+        </div>
+    );
+}
+
+const VERDICT = {
+    supports: { cls: 'tag-green', text: 'News supports this pick' },
+    against: { cls: 'tag-red', text: 'News goes against this pick' },
+    neutral: { cls: 'tag', text: 'News is neutral' },
+    none: { cls: 'tag', text: 'No stock-specific news' },
+};
+
+function PickNews({ p }) {
+    const now = useNow(60000);
+    const v = p.news_verdict && VERDICT[p.news_verdict.verdict];
+    const heads = p.headlines || [];
+    if (!v && !heads.length && !p.news) return null;
+    return (
+        <div className="pick-newsbox">
+            {v && <div><span className={`tag ${v.cls}`}>{v.text}</span> <small className="muted">{p.news_verdict.reason}</small></div>}
+            {p.news && (
+                <a className="pick-news" href={p.news.url} target="_blank" rel="noreferrer">📰 NSE filing {p.news.time}: {p.news.title}</a>
+            )}
+            {heads.slice(0, 3).map((h, i) => (
+                <a key={i} className="pick-headline" href={h.url} target="_blank" rel="noreferrer">
+                    {h.title} <small className="muted">· {h.source} · {ago(h.time, now)}</small>
+                </a>
+            ))}
         </div>
     );
 }
@@ -200,6 +226,8 @@ export default function IntradayPage() {
     const all = [...(picks.longs || []), ...(picks.shorts || [])];
     const chosen = settings.sizing === 'risk' ? new Set(all.map(p => p.symbol)) : topPicks(all, settings.maxPicks);
     const nPicks = chosen.size;
+    const expectedToday = all.filter(p => chosen.has(p.symbol))
+        .reduce((sum, p) => sum + planFor(p, settings, nPicks, true).expected, 0);
 
     return (
         <>
@@ -212,10 +240,18 @@ export default function IntradayPage() {
             </div>
 
             <FeedStatus />
+            <NewsPanel />
             <ModelCard model={state?.model} />
             <Settings settings={settings} update={update} />
 
             {picks.note && <div className={`live-banner ${MODE_BANNER[picks.mode] || ''}`}>{picks.note}</div>}
+            {['auction', 'live', 'replay'].includes(picks.mode) && nPicks > 0 && (
+                <div className="live-today">
+                    Model's expected result for your {nPicks} chosen picks at 3:15 PM, after charges:{' '}
+                    <strong className={expectedToday >= 0 ? 'up' : 'down'}>{signedInr(expectedToday)}</strong>
+                    <span className="muted"> — an average, not a promise: individual days swing well above and below it.</span>
+                </div>
+            )}
             {rr && (
                 <div className="metrics-grid">
                     <div className="metric-card"><div className="metric-label">Replay: longs avg</div><div className={`metric-value ${rr.long_avg_net_pct > 0 ? 'positive' : 'negative'}`}>{pct(rr.long_avg_net_pct)}</div></div>

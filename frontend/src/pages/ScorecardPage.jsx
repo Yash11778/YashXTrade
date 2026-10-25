@@ -120,6 +120,23 @@ export default function ScorecardPage() {
                 </div>
             )}
 
+            {s && Object.keys(s.by_news || {}).length > 0 && (
+                <div className="card">
+                    <div className="card-title">Does the news check help?</div>
+                    <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+                        Each pick's AI news verdict is saved at 9:15. If "against" picks do clearly worse over many days, it's
+                        worth skipping them.
+                    </p>
+                    <div className="table-wrap"><table>
+                        <thead><tr><th>News verdict at 9:15</th><th>Graded</th><th>Win rate</th><th>Avg return</th></tr></thead>
+                        <tbody>{Object.entries(s.by_news).map(([k, v]) => (
+                            <tr key={k}><td>{k}</td><td>{v.n}</td><td>{v.win_rate}%</td>
+                                <td className={v.avg_return_pct > 0 ? 'up' : 'down'}>{pct(v.avg_return_pct, 3)}</td></tr>
+                        ))}</tbody>
+                    </table></div>
+                </div>
+            )}
+
             {s?.entry_study && (
                 <div className="card">
                     <div className="card-title">Does the edge survive after the open?</div>
