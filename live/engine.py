@@ -32,6 +32,7 @@ from . import baseline as baseline_mod, news as news_mod
 from .index_desk import analyze, parse_option_chain
 from .quant_desk import PER_SIDE, build_pick, candidates
 from .quant_scorer import QuantScorer
+from .recorder import MinuteRecorder
 from .sources import IST, NSEClient, SourceError, YahooClient, now_ist
 from .tracker import Tracker, signed, summarize
 
@@ -64,6 +65,7 @@ class LiveEngine:
         self.yahoo = YahooClient()
         self.tracker = Tracker()
         self.quant = QuantScorer()
+        self.recorder = MinuteRecorder()
 
         self.market = {"open": False, "status": "Unknown", "message": "", "trade_date": ""}
         self.session_day: date | None = None
@@ -225,6 +227,10 @@ class LiveEngine:
         self.snapshot_at = now_ist()
         self.prices = {r["symbol"]: r["lastPrice"] for r in rows if r.get("series") == "EQ"}
         if self.market["open"]:
+            try:
+                await asyncio.to_thread(self.recorder.record, self.snapshot_at, rows, indices)
+            except OSError as e:
+                log.warning("minute recorder: %s", e)
             await self.tracker.evaluate(self.prices, self.snapshot_at)
             if self.tracker.picks:
                 self._live_view()
