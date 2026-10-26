@@ -5,7 +5,7 @@ Turns scored stocks into tradable long/short picks:
 
 1. Candidates: positive expected return *after* that stock's own cost,
    best first (``exp_long`` / ``exp_short`` from the scorer). Stocks under
-   ASM/GSM surveillance are dropped.
+   ASM/GSM surveillance, or costing over 1.5% to trade, are dropped.
 2. Live checks from each candidate's quote:
      * circuit band ≤ 2%  → dropped (barely moves, can lock)
      * shorts with band ≤ 5% → dropped (upper circuit can trap a short)
@@ -31,6 +31,7 @@ from .sources import IST
 PER_SIDE = 10
 CANDIDATES_PER_SIDE = 16
 FEES_AND_IMPACT = FIXED_COST            # spread is added on top
+MAX_COST = 0.015    # picks costing more than 1.5% round trip did worst in 2018–24 (quant/risk_v2.py)
 DISASTER_SIGMA = 3.0
 
 LABELS = {
@@ -85,6 +86,7 @@ def explain(row: pd.Series, feats: list[str], side: str, calib: dict, market_exp
 
 def candidates(scored: pd.DataFrame, surveillance: set[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     s = scored[~scored.index.isin(surveillance)]
+    s = s[s["cost"] <= MAX_COST]
     longs = s[s["exp_long"] > 0].nlargest(CANDIDATES_PER_SIDE, "exp_long")
     shorts = s[s["exp_short"] > 0].nlargest(CANDIDATES_PER_SIDE, "exp_short")
     return longs, shorts
@@ -117,6 +119,8 @@ def build_pick(sym: str, row: pd.Series, side: str, quote: dict | None, feats: l
     cost = FEES_AND_IMPACT + spread
     exp = float(row["exp_ret"]) if side == "long" else -float(row["exp_ret"])
     net = exp - cost
+    if cost > MAX_COST:
+        return None, "costs over 1.5% (spread too wide)"
     if net <= 0:
         return None, "edge doesn't cover the spread"
 
