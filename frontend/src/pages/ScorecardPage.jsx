@@ -100,6 +100,10 @@ export default function ScorecardPage() {
             </div>
 
             {error && <div className="error-box">{error}</div>}
+            <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+                Days when the server wasn't running at 9:15 are graded from NSE's end-of-day file (marked EOD, exit at the
+                3:30 close) so no day is skipped. They're left out of the entry-time and news comparisons.
+            </p>
             {data && !data.db_ok && (
                 <div className="live-banner warn">MongoDB isn't reachable, so this only covers picks since the server started.</div>
             )}
@@ -193,7 +197,7 @@ export default function ScorecardPage() {
                             return (
                                 <tr key={`${p.date}:${p.symbol}`}>
                                     <td>{p.date}</td><td>{timeOf(p.published_at)}</td><td><strong>{p.symbol}</strong></td>
-                                    <td>{p.side === 'short' ? 'Short' : 'Long'}</td><td>{pct(p.exp_net_pct)}</td><td>{inr(p.entry)}</td>
+                                    <td>{p.side === 'short' ? 'Short' : 'Long'}{p.source === 'replay' && <small className="muted" title="Server wasn't running: graded from NSE's end-of-day file, exit at the 3:30 close"> · EOD</small>}</td><td>{pct(p.exp_net_pct)}</td><td>{inr(p.entry)}</td>
                                     <td>{inr(p.stop)}</td>
                                     <td>{m ? <>{inr(m.exitK)} <small>{m.stopped ? 'your stop' : timeOf(p.exit_at)}</small></> : '—'}</td>
                                     <td><span className={`tag ${st.cls}`}>{st.text}</span></td>
