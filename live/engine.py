@@ -175,6 +175,10 @@ class LiveEngine:
         if self._picks() and self._due("pick_news", 60):
             await self._job("pick_news", self._refresh_pick_news())
 
+        if (not self._in_session(now) and self.quant.ready() and self.quant.actual is None
+                and self.prepared_day == self.session_day and self._due("reprepare", 1800)):
+            self.prepared_day = None      # end-of-day file not out yet — reload later
+
         if self.quant.ready() and self.prepared_day == self.session_day:
             if self._in_session(now):
                 if not self.tracker.picks and self._due("quant", 30):
@@ -228,7 +232,8 @@ class LiveEngine:
         self.prices = {r["symbol"]: r["lastPrice"] for r in rows if r.get("series") == "EQ"}
         if self.market["open"]:
             try:
-                await asyncio.to_thread(self.recorder.record, self.snapshot_at, rows, indices)
+                if 9 * 60 + 15 <= _hm(self.snapshot_at) <= 15 * 60 + 30:
+                    await asyncio.to_thread(self.recorder.record, self.snapshot_at, rows, indices)
             except OSError as e:
                 log.warning("minute recorder: %s", e)
             await self.tracker.evaluate(self.prices, self.snapshot_at)
@@ -347,6 +352,14 @@ class LiveEngine:
 
     async def _quant_session(self, now: datetime) -> None:
         """9:00–9:15: indicative picks from the auction; from 9:15: freeze + publish."""
+        if self.market["open"] and _hm(now) > 9 * 60 + 30:
+            # Picks are entered at the open; publishing them later would put
+            # untradable entries into the Scorecard. Tonight's end-of-day
+            # grading (replay) covers the day instead.
+            self.picks_state = {"mode": "missed", "longs": [], "shorts": [],
+                                "note": ("The server wasn't running at 9:15, so there are no live picks today. "
+                                         "They'll be graded from NSE's end-of-day file after the close.")}
+            return
         rows, ts = await asyncio.to_thread(self.nse.pre_open)
         stamp = _parse_trade_date(ts.split(" ")[0]) if ts else None
         if stamp != now.date():
@@ -408,6 +421,9 @@ class LiveEngine:
                 p["actual"] = {"open": o, "high": h, "low": l, "close": c, "net_pct": round(ret * 100, 2),
                                "outcome": "stop" if hit_s else "close"}
                 res[side].append(ret)
+        if not self.tracker.picks and self.tracker.day == self.session_day.isoformat():
+            n = await self.tracker.record_replay(sel["longs"] + sel["shorts"], self.session_day)
+            log.info("live: graded %d picks for %s from end-of-day data", n, self.session_day)
         mean = lambda xs: round(sum(xs) / len(xs) * 100, 3) if xs else None
         self.picks_state = {
             "mode": "replay", "generated_at": now_ist().isoformat(), **sel,

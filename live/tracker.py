@@ -129,6 +129,36 @@ class Tracker:
             if dirty:
                 await self._save(p)
 
+    async def record_replay(self, picks: list[dict], day) -> int:
+        """Grade a day the server missed from its end-of-day high/low/close
+        (each pick carries ``actual``) and store it with source='replay'.
+        The model only uses pre-open data, so this is a fair out-of-sample
+        day; news tiers are not stored because tonight's headlines are
+        hindsight. Exit is the official 3:30 close."""
+        n = 0
+        for p in picks:
+            a = p.get("actual")
+            if not a or p["symbol"] in self.picks:
+                continue
+            short = p["side"] == "short"
+            worst = a["high"] if short else a["low"]
+            stopped = (worst >= p["stop"]) if short else (worst <= p["stop"])
+            exit_price = p["stop"] if stopped else a["close"]
+            ret = signed(p["side"], p["entry"], exit_price)
+            risk = abs(p["entry"] - p["stop"])
+            rec = {**{k: v for k, v in p.items() if k not in ("actual", "news", "why")},
+                   "source": "replay", "tier": "unknown", "news_verdict": None,
+                   "date": str(day), "published_at": f"{day}T09:15:00+05:30",
+                   "status": "stop" if stopped else "timeout",
+                   "entry": p["entry"], "last": a["close"], "worst": worst, "best": a["low"] if short else a["high"],
+                   "marks": {"open": p["entry"], "close": a["close"]},
+                   "exit_price": exit_price, "exit_at": f"{day}T15:30:00+05:30",
+                   "return_pct": round(ret * 100, 2), "r": round(ret * p["entry"] / risk, 2) if risk else 0.0}
+            self.picks[p["symbol"]] = rec
+            await self._save(rec)
+            n += 1
+        return n
+
     def today(self) -> list[dict]:
         rows = []
         for p in self.picks.values():
@@ -156,7 +186,8 @@ def entry_study(rows: list[dict]) -> dict:
     out = {}
     for key in ("open", "0915", "0920", "0930"):
         rets = [signed(r.get("side", "long"), r["marks"][key], r["marks"]["close"]) - COST
-                for r in rows if r.get("marks", {}).get(key) and r.get("marks", {}).get("close")]
+                for r in rows if r.get("source") != "replay"
+                and r.get("marks", {}).get(key) and r.get("marks", {}).get("close")]
         out[key] = {"n": len(rets),
                     "mean_pct": round(statistics.mean(rets) * 100, 3) if rets else None,
                     "win_rate": round(sum(x > 0 for x in rets) / len(rets) * 100, 1) if rets else None}
