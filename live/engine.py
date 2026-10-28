@@ -68,6 +68,7 @@ class LiveEngine:
         self.recorder = MinuteRecorder()
 
         self.market = {"open": False, "status": "Unknown", "message": "", "trade_date": ""}
+        self.status_ok_at: float | None = None
         self.session_day: date | None = None
         self.prepared_day: date | None = None
         self.replayed_day: date | None = None
@@ -151,18 +152,36 @@ class LiveEngine:
             await self._tick()
             await asyncio.sleep(5)
 
+    def _status_stale(self) -> bool:
+        """True when NSE's market-status call hasn't succeeded for 3 minutes."""
+        return self.status_ok_at is None or time.monotonic() - self.status_ok_at > 180
+
+    def _market_open(self, now: datetime) -> bool:
+        """NSE says open — or NSE isn't answering and the clock says it's a
+        weekday between 9:15 and 15:30 (holidays are caught by the pre-open
+        data's date, which won't be today)."""
+        if self.market["open"]:
+            return True
+        hm = _hm(now)
+        return self._status_stale() and now.weekday() < 5 and 9 * 60 + 15 <= hm < 15 * 60 + 30
+
     def _in_session(self, now: datetime) -> bool:
         """Pre-open (9:00–9:15) or normal market hours today."""
-        return self.market["open"] or (now.weekday() < 5 and 9 * 60 <= _hm(now) < 9 * 60 + 15)
+        return self._market_open(now) or (now.weekday() < 5 and 9 * 60 <= _hm(now) < 9 * 60 + 15)
 
     async def _tick(self) -> None:
         if self._due("status", 60):
             await self._job("status", self._refresh_status())
+        clock = now_ist()
+        if clock.weekday() < 5 and 8 * 60 + 30 <= _hm(clock) < 9 * 60 + 15 and self.session_day != clock.date():
+            # Don't wait for NSE to confirm the new day: load the model's
+            # history from 8:30 so it's ready for the 9:00 auction.
+            self.session_day = clock.date()
         if self.session_day and self.prepared_day != self.session_day and self._due("daily", 120):
             await self._job("daily", self._refresh_daily())
 
-        is_open = self.market["open"]
         now = now_ist()
+        is_open = self._market_open(now)
         if self._due("snapshot", 20 if is_open else 600):
             await self._job("snapshot", self._refresh_snapshot())
         if self._due("desk", 60 if is_open else 900):
@@ -175,7 +194,8 @@ class LiveEngine:
         if self._picks() and self._due("pick_news", 60):
             await self._job("pick_news", self._refresh_pick_news())
 
-        if (not self._in_session(now) and self.quant.ready() and self.quant.actual is None
+        after_close = self.session_day and (now.date() > self.session_day or _hm(now) >= 15 * 60 + 30)
+        if (after_close and not self._in_session(now) and self.quant.ready() and self.quant.actual is None
                 and self.prepared_day == self.session_day and self._due("reprepare", 1800)):
             self.prepared_day = None      # end-of-day file not out yet — reload later
 
@@ -195,6 +215,7 @@ class LiveEngine:
     async def _refresh_status(self) -> None:
         st = await asyncio.to_thread(self.nse.market_status)
         self.market = st
+        self.status_ok_at = time.monotonic()
         now = now_ist()
         if self._in_session(now):
             day = now.date()
@@ -230,7 +251,7 @@ class LiveEngine:
         self.rows, self.snapshot_ts, self.indices = rows, ts, indices
         self.snapshot_at = now_ist()
         self.prices = {r["symbol"]: r["lastPrice"] for r in rows if r.get("series") == "EQ"}
-        if self.market["open"]:
+        if self._market_open(self.snapshot_at):
             try:
                 if 9 * 60 + 15 <= _hm(self.snapshot_at) <= 15 * 60 + 30:
                     await asyncio.to_thread(self.recorder.record, self.snapshot_at, rows, indices)
@@ -352,7 +373,7 @@ class LiveEngine:
 
     async def _quant_session(self, now: datetime) -> None:
         """9:00–9:15: indicative picks from the auction; from 9:15: freeze + publish."""
-        if self.market["open"] and _hm(now) > 9 * 60 + 30:
+        if self._market_open(now) and _hm(now) > 9 * 60 + 30:
             # Picks are entered at the open; publishing them later would put
             # untradable entries into the Scorecard. Tonight's end-of-day
             # grading (replay) covers the day instead.
@@ -369,8 +390,9 @@ class LiveEngine:
         opens = {m["symbol"]: float(m.get("iep") or m.get("lastPrice") or 0)
                  for m in rows if m.get("series") == "EQ"}
         opens = {k: v for k, v in opens.items() if v > 0}
-        sel = await self._select(opens, live=self.market["open"])
-        if self.market["open"]:
+        is_open = self._market_open(now)
+        sel = await self._select(opens, live=is_open)
+        if is_open:
             late = _hm(now) > 9 * 60 + 20
             for p in sel["longs"] + sel["shorts"]:
                 await self.tracker.publish(self._with_news(p), now)
@@ -436,7 +458,7 @@ class LiveEngine:
         }
 
     async def _refresh_desk(self) -> None:
-        live = self.market["open"]
+        live = self._market_open(now_ist())
         vix = (self.indices.get("INDIA VIX") or {}).get("last")
         desk: dict = {}
 

@@ -93,6 +93,12 @@ class NSEClient:
             self._last = time.monotonic()
         try:
             r = self.session.get(url, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError):
+            # NSE is often slow around the open; one patient retry.
+            try:
+                r = self.session.get(url, timeout=timeout * 2)
+            except requests.RequestException as e:
+                raise SourceError(f"NSE request failed: {e}") from e
         except requests.RequestException as e:
             raise SourceError(f"NSE request failed: {e}") from e
         if r.status_code in (401, 403, 429):
