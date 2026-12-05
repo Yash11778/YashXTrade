@@ -47,6 +47,13 @@ cp .env.example .env          # set MONGODB_URI and JWT_SECRET
 cd frontend && npm install && npm run dev   # http://127.0.0.1:5173
 ```
 
+Run the tests (also run by GitHub Actions on every push to `main`):
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
+
 Rebuild the model:
 
 ```bash
