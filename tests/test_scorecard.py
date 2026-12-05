@@ -49,6 +49,11 @@ def test_summarize_groups_by_side_and_news_tier():
     assert s["by_news"]["confirmed"] == {"n": 2, "wins": 0, "win_rate": 0.0, "avg_return_pct": -2.0}
 
 
+def test_summarize_treats_missing_r_as_a_loss():
+    s = summarize([{"status": "timeout", "side": "long", "return_pct": None, "r": None}])
+    assert s["win_rate"] == 0.0 and s["by_side"]["long"]["wins"] == 0
+
+
 def test_entry_study_charges_cost_and_skips_replays():
     marks = {"open": 100, "0915": 101, "close": 102}
     rows = [pick(side="long", marks=marks), pick(side="long", marks=marks, source="replay")]

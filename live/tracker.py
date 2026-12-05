@@ -194,34 +194,36 @@ def entry_study(rows: list[dict]) -> dict:
     return out
 
 
+def _ret(r: dict) -> float:
+    """Return % of a pick; a missing value counts as 0 rather than crashing."""
+    return r.get("return_pct") or 0
+
+
+def _won(r: dict) -> bool:
+    return (r.get("r") or 0) > 0
+
+
+def _group(rows: list[dict], key) -> dict[str, dict]:
+    """Count, wins, win rate and average return % of *rows* grouped by *key*."""
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(key(r), []).append(r)
+    out = {}
+    for name, rs in groups.items():
+        wins = sum(_won(r) for r in rs)
+        out[name] = {"n": len(rs), "wins": wins,
+                     "win_rate": round(wins / len(rs) * 100, 1),
+                     "avg_return_pct": round(sum(_ret(r) for r in rs) / len(rs), 3)}
+    return out
+
+
 def summarize(rows: list[dict]) -> dict:
     done = [r for r in rows if r.get("status") in ("target", "stop", "timeout")]
-    wins = [r for r in done if (r.get("r") or 0) > 0]
-    losses = [r for r in done if (r.get("r") or 0) <= 0]
+    wins = [r for r in done if _won(r)]
+    losses = [r for r in done if not _won(r)]
     rs = [r.get("r") or 0 for r in done]
-    by_side: dict[str, dict] = {}
-    for r in done:
-        s = by_side.setdefault(r.get("side", "long"), {"n": 0, "wins": 0, "ret": 0.0})
-        s["n"] += 1
-        s["wins"] += 1 if (r.get("r") or 0) > 0 else 0
-        s["ret"] += r.get("return_pct") or 0
-    for s in by_side.values():
-        s["win_rate"] = round(s["wins"] / s["n"] * 100, 1)
-        s["avg_return_pct"] = round(s["ret"] / s["n"], 3)
-        s.pop("ret")
-    by_news: dict[str, dict] = {}
-    for r in done:
-        v = r.get("tier") or "model_only"
-        s = by_news.setdefault(v, {"n": 0, "wins": 0, "ret": 0.0})
-        s["n"] += 1
-        s["wins"] += 1 if (r.get("r") or 0) > 0 else 0
-        s["ret"] += r.get("return_pct") or 0
-    for s in by_news.values():
-        s["win_rate"] = round(s["wins"] / s["n"] * 100, 1)
-        s["avg_return_pct"] = round(s["ret"] / s["n"], 3)
-        s.pop("ret")
     return {
-        "by_news": by_news,
+        "by_news": _group(done, lambda r: r.get("tier") or "model_only"),
         "total": len(rows),
         "open": len([r for r in rows if r.get("status") == "open"]),
         "resolved": len(done),
@@ -230,9 +232,9 @@ def summarize(rows: list[dict]) -> dict:
         "timeouts": len([r for r in done if r["status"] == "timeout"]),
         "win_rate": round(len(wins) / len(done) * 100, 1) if done else None,
         "avg_r": round(sum(rs) / len(rs), 2) if rs else None,
-        "avg_return_pct": round(statistics.mean(r.get("return_pct") or 0 for r in done), 3) if done else None,
-        "avg_win_pct": round(statistics.mean(r["return_pct"] for r in wins), 2) if wins else None,
-        "avg_loss_pct": round(statistics.mean(r["return_pct"] for r in losses), 2) if losses else None,
-        "by_side": by_side,
+        "avg_return_pct": round(statistics.mean(_ret(r) for r in done), 3) if done else None,
+        "avg_win_pct": round(statistics.mean(_ret(r) for r in wins), 2) if wins else None,
+        "avg_loss_pct": round(statistics.mean(_ret(r) for r in losses), 2) if losses else None,
+        "by_side": _group(done, lambda r: r.get("side", "long")),
         "entry_study": entry_study(rows),
     }
