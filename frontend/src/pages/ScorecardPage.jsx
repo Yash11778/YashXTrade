@@ -24,10 +24,17 @@ export default function ScorecardPage() {
             const res = await fetch(`${API_BASE}/api/live/scorecard?days=${days}`, {
                 headers: { Authorization: `Bearer ${getToken()}` },
             });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json.detail || 'Could not load the scorecard');
+            // A gateway error (e.g. the server restarting) returns HTML, not JSON.
+            const json = await res.json().catch(() => null);
+            if (!res.ok) {
+                if (res.status === 401) throw new Error('Your session has expired — please sign in again.');
+                throw new Error(json?.detail || `The server answered ${res.status}. It may be restarting — try again in a minute.`);
+            }
+            if (!json) throw new Error('The server sent an unreadable response. Try again in a minute.');
             setData(json);
-        } catch (e) { setError(e.message); }
+        } catch (e) {
+            setError(e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message);
+        }
         finally { setLoading(false); }
     }, [days]);
 
@@ -99,7 +106,8 @@ export default function ScorecardPage() {
                 </span>
             </div>
 
-            {error && <div className="error-box">{error}</div>}
+            {error && <div className="error-box" role="alert">{error}</div>}
+            {loading && !data && !error && <p className="muted" role="status">Loading the scorecard…</p>}
             <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
                 Days when the server wasn't running at 9:15 are graded from NSE's end-of-day file (marked EOD, exit at the
                 3:30 close) so no day is skipped. They're left out of the entry-time and news comparisons.
