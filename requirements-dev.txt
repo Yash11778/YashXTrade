@@ -1,3 +1,4 @@
 # Test tooling (not installed in the Docker image)
 -r requirements.txt
 pytest>=8.3
+httpx>=0.27
