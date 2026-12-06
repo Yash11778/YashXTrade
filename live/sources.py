@@ -320,7 +320,11 @@ class YahooClient:
             if not r.ok:
                 last_err = f"HTTP {r.status_code}"
                 continue
-            res = (r.json().get("chart") or {}).get("result") or []
+            try:
+                res = (r.json().get("chart") or {}).get("result") or []
+            except (ValueError, AttributeError):
+                last_err = "non-JSON response"
+                continue
             if not res:
                 last_err = "empty result"
                 continue
