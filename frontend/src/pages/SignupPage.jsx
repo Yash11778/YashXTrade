@@ -37,12 +37,14 @@ export default function SignupPage() {
                 <h2>Create your account</h2>
                 <p className="sub">Create an account for your intraday desk</p>
 
-                {error && <div className="error-box">{error}</div>}
+                {error && <div className="error-box" role="alert">{error}</div>}
 
                 <form onSubmit={handleSignup}>
                     <div className="form-group">
-                        <label className="form-label">Full Name</label>
+                        <label className="form-label" htmlFor="signup-name">Full Name</label>
                         <input
+                            id="signup-name"
+                            autoComplete="name"
                             className="form-input"
                             type="text"
                             placeholder="John Doe"
@@ -52,8 +54,10 @@ export default function SignupPage() {
                         />
                     </div>
                     <div className="form-group">
-                        <label className="form-label">Email</label>
+                        <label className="form-label" htmlFor="signup-email">Email</label>
                         <input
+                            id="signup-email"
+                            autoComplete="email"
                             className="form-input"
                             type="email"
                             placeholder="you@example.com"
@@ -62,8 +66,10 @@ export default function SignupPage() {
                         />
                     </div>
                     <div className="form-group" style={{ marginBottom: 24 }}>
-                        <label className="form-label">Password</label>
+                        <label className="form-label" htmlFor="signup-password">Password</label>
                         <input
+                            id="signup-password"
+                            autoComplete="new-password"
                             className="form-input"
                             type="password"
                             placeholder="Min. 6 characters"

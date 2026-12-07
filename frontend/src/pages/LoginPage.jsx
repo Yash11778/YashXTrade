@@ -35,12 +35,14 @@ export default function LoginPage() {
                 <h2>Welcome back</h2>
                 <p className="sub">Sign in to your intraday desk</p>
 
-                {error && <div className="error-box">{error}</div>}
+                {error && <div className="error-box" role="alert">{error}</div>}
 
                 <form onSubmit={handleLogin}>
                     <div className="form-group">
-                        <label className="form-label">Email</label>
+                        <label className="form-label" htmlFor="login-email">Email</label>
                         <input
+                            id="login-email"
+                            autoComplete="email"
                             className="form-input"
                             type="email"
                             placeholder="you@example.com"
@@ -50,8 +52,10 @@ export default function LoginPage() {
                         />
                     </div>
                     <div className="form-group" style={{ marginBottom: 24 }}>
-                        <label className="form-label">Password</label>
+                        <label className="form-label" htmlFor="login-password">Password</label>
                         <input
+                            id="login-password"
+                            autoComplete="current-password"
                             className="form-input"
                             type="password"
                             placeholder="••••••••"
