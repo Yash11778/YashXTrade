@@ -44,14 +44,6 @@ export function netPnl(qty, entry, exit, side = 'long') {
 }
 
 /**
- * Size and outcomes for one pick.
- *   sizing 'split' – capital × leverage shared equally by all of the day's
- *                    picks (how the backtest was run)
- *   sizing 'risk'  – hitting the stop loses ~riskPct of capital
- * `expected` is the model's expected result at 3:15 PM after charges;
- * `atTarget` only exists for picks that carry a target.
- */
-/**
  * Stop-loss options (safest first). The stop sits at 1.5 × the stock's daily
  * volatility *or* the cap, whichever is closer. Numbers are the 2025–26
  * hold-out backtest with the top 5 picks/day and at most 1/5 of capital per
@@ -91,6 +83,14 @@ export function stopHit(pick, id) {
  *  thin day leaves cash idle instead of piling into one or two stocks. */
 export const slotSize = settings => (settings.capital * settings.leverage) / Math.max(1, settings.maxPicks);
 
+/**
+ * Size and outcomes for one pick.
+ *   sizing 'split' – capital × leverage shared equally by all of the day's
+ *                    picks (how the backtest was run)
+ *   sizing 'risk'  – hitting the stop loses ~riskPct of capital
+ * `expected` is the model's expected result at 3:15 PM after charges;
+ * `atTarget` only exists for picks that carry a target.
+ */
 export function planFor(pick, settings, included = true) {
     const stop = stopFor(pick, settings.stopMode);
     let qty = 0;
