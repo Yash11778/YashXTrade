@@ -38,3 +38,25 @@ def test_scorecard_groups_picks_by_day(signed_in, monkeypatch):
 @pytest.mark.parametrize("days", [0, 366, "abc"])
 def test_scorecard_rejects_bad_days(signed_in, days):
     assert signed_in.get(f"/api/live/scorecard?days={days}").status_code == 422
+
+
+def test_state_requires_sign_in(client):
+    assert client.get("/api/live/state").status_code == 401
+
+
+def test_state_returns_engine_snapshot(signed_in, monkeypatch):
+    monkeypatch.setattr(engine, "snapshot", lambda: {"market": {"open": False}})
+    r = signed_in.get("/api/live/state")
+    assert r.status_code == 200
+    assert r.json() == {"market": {"open": False}}
+
+
+def test_auth_health_reports_database_state(client, monkeypatch):
+    from auth import db as mongo
+
+    async def down():
+        return False
+
+    assert client.get("/api/auth/health").json()["database"] == "up"
+    monkeypatch.setattr(mongo, "ping", down)
+    assert client.get("/api/auth/health").json()["database"] == "down"
