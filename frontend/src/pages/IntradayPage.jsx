@@ -85,7 +85,7 @@ function ModelCard({ model }) {
         <div className="card model-card">
             <div className="card-title" style={{ marginBottom: 8 }}>
                 Model: LightGBM on 27 quant factors
-                <button className="pick-why" style={{ marginLeft: 'auto' }} onClick={() => setOpen(o => !o)}>
+                <button className="pick-why" style={{ marginLeft: 'auto' }} aria-expanded={open} onClick={() => setOpen(o => !o)}>
                     {open ? 'Hide details' : 'How it works & how it tested'}
                 </button>
             </div>
@@ -213,7 +213,7 @@ function PickCard({ p, rank, settings, mode, included }) {
             {hit && <div className="pick-actual bad">Your stop-loss level has been reached — exit this one now.</div>}
             <HoldWindow p={p} live={live} />
 
-            <button className="pick-why" onClick={() => setOpen(o => !o)}>{open ? 'Hide' : 'Why the model likes it'}</button>
+            <button className="pick-why" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide' : 'Why the model likes it'}</button>
             {open && <ul className="pick-reasons">{(p.why || []).map((r, i) => <li key={i}>{r}</li>)}</ul>}
         </div>
     );

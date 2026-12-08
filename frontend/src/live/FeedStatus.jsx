@@ -7,8 +7,8 @@ export default function FeedStatus() {
 
     if (!state) {
         return (
-            <div className="feed-status">
-                <span className="spinner" />
+            <div className="feed-status" role="status">
+                <span className="spinner" aria-hidden="true" />
                 {conn === 'error' ? error : 'Connecting to the live NSE feed…'}
             </div>
         );
@@ -22,7 +22,7 @@ export default function FeedStatus() {
 
     return (
         <div className="feed-status">
-            <span className={`feed-dot ${m.open ? 'on' : 'off'}`} />
+            <span className={`feed-dot ${m.open ? 'on' : 'off'}`} aria-hidden="true" />
             <strong>{m.open ? 'NSE open' : (m.message || 'Market closed')}</strong>
             {m.session_day && <span className="muted">session {m.session_day}</span>}
             <span className={`feed-age ${ageClass}`}>
