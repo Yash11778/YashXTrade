@@ -87,3 +87,44 @@ def test_analyze_without_key_returns_none(monkeypatch):
 ])
 def test_tier(verdict, expected):
     assert news.tier(verdict) == expected
+
+
+class _Resp:
+    def __init__(self, payload=None, exc=None):
+        self.payload, self.exc = payload, exc
+
+    def raise_for_status(self):
+        if self.exc:
+            raise self.exc
+
+    def json(self):
+        return self.payload
+
+
+def _gemini_reply(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+PICK = {"symbol": "TCS", "company": "TCS", "industry": "IT", "side": "long", "headlines": []}
+
+
+def test_analyze_adds_tier_to_each_pick(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    text = ('{"mood": "risk-on", "picks": {"TCS": {"stock_news": "supports", '
+            '"sector_impact": "neutral", "score": 2}, "INFY": {"score": -1}}}')
+    monkeypatch.setattr(news.requests, "post", lambda *a, **k: _Resp(_gemini_reply(text)))
+    out = news.analyze([{"theme": "t", "title": "x", "source": "s"}], [PICK])
+    assert out["picks"]["TCS"]["tier"] == "confirmed"
+    assert out["picks"]["INFY"]["tier"] == "conflict"
+    assert "generated_at" in out
+
+
+@pytest.mark.parametrize("resp", [
+    _Resp(exc=requests.HTTPError("500")),
+    _Resp({"candidates": []}),
+    _Resp(_gemini_reply("not json")),
+])
+def test_analyze_returns_none_when_gemini_fails(monkeypatch, resp):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(news.requests, "post", lambda *a, **k: resp)
+    assert news.analyze([], [PICK]) is None
