@@ -154,8 +154,10 @@ export const signedInr = v =>
 export const pct = (v, d = 2) =>
     v == null || isNaN(v) ? '—' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(d)}%`;
 
-export const timeOf = iso =>
-    iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '—';
+export const timeOf = iso => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d) ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '—';
+};
 
 /** Replay grading at the user's stop: did the day's high/low touch it? */
 export function replayResult(pick, stopMode) {
