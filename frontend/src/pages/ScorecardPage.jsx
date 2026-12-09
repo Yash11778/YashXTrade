@@ -94,12 +94,12 @@ export default function ScorecardPage() {
             </div>
 
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
-                <select className="form-select" style={{ width: 'auto' }} value={days} onChange={e => setDays(Number(e.target.value))}>
+                <select className="form-select" style={{ width: 'auto' }} aria-label="Period to show" value={days} onChange={e => setDays(Number(e.target.value))}>
                     <option value={7}>Last 7 days</option>
                     <option value={30}>Last 30 days</option>
                     <option value={90}>Last 90 days</option>
                 </select>
-                <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>{loading ? 'Loading…' : '↻ Refresh'}</button>
+                <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading} aria-busy={loading}>{loading ? 'Loading…' : '↻ Refresh'}</button>
                 <span className="muted" style={{ fontSize: 12 }}>
                     Graded with your stop-loss ({stopInfo(settings.stopMode).label}). ₹ figures use {inr(settings.capital, 0)} capital, {settings.leverage}× leverage,{' '}
                     {settings.sizing === 'risk' ? `${settings.riskPct}% risk per pick` : `split across each day's top ${settings.maxPicks} picks`}.
@@ -130,7 +130,7 @@ export default function ScorecardPage() {
             {s && Object.keys(s.by_side || {}).length > 0 && (
                 <div className="card">
                     <div className="card-title">Long vs short</div>
-                    <div className="table-wrap"><table>
+                    <div className="table-wrap"><table aria-label="Long vs short results">
                         <thead><tr><th>Side</th><th>Graded</th><th>Win rate</th><th>Avg return per trade</th></tr></thead>
                         <tbody>{Object.entries(s.by_side).map(([k, v]) => (
                             <tr key={k}><td>{k === 'short' ? 'Short (sell first)' : 'Long (buy)'}</td><td>{v.n}</td><td>{v.win_rate}%</td>
@@ -147,7 +147,7 @@ export default function ScorecardPage() {
                         Each pick's news check is saved at 9:15. If "confirmed" clearly beats "model only" and "conflict" over
                         many days, the news filter is earning its place; if not, it's noise.
                     </p>
-                    <div className="table-wrap"><table>
+                    <div className="table-wrap"><table aria-label="Results by news check">
                         <thead><tr><th>News check at 9:15</th><th>Graded</th><th>Win rate</th><th>Avg return (3σ stop)</th></tr></thead>
                         <tbody>{Object.entries(s.by_news).map(([k, v]) => (
                             <tr key={k}><td>{{ confirmed: '✓ Confirmed', model_only: 'Model only', conflict: '⚠ Conflict' }[k] || k}</td><td>{v.n}</td><td>{v.win_rate}%</td>
@@ -165,7 +165,7 @@ export default function ScorecardPage() {
                         to 3:15 PM (after ≈0.13% fees and slippage). If the later rows are much worse than "Open", you need to
                         enter in the 9:00–9:08 pre-open auction to get the edge.
                     </p>
-                    <div className="table-wrap"><table>
+                    <div className="table-wrap"><table aria-label="Results by entry time">
                         <thead><tr><th>Entry at</th><th>Picks measured</th><th>Avg result to 3:15</th><th>Win rate</th></tr></thead>
                         <tbody>{[['open', 'Open (auction)'], ['0915', '9:15'], ['0920', '9:20'], ['0930', '9:30']].map(([k, label]) => {
                             const e = s.entry_study[k] || {};
@@ -182,7 +182,7 @@ export default function ScorecardPage() {
             {data?.days?.length > 0 && (
                 <div className="card">
                     <div className="card-title">By day</div>
-                    <div className="table-wrap"><table>
+                    <div className="table-wrap"><table aria-label="Results by day">
                         <thead><tr><th>Date</th><th>Picks</th><th>Closed 3:15</th><th>Stopped</th><th>Win rate</th><th>Avg return</th></tr></thead>
                         <tbody>{data.days.map(d => (
                             <tr key={d.date}><td>{d.date}</td><td>{d.total}</td><td>{d.timeouts}</td><td>{d.stops}</td>
@@ -197,7 +197,7 @@ export default function ScorecardPage() {
                 {!data?.picks?.length ? (
                     <p className="muted">No picks logged yet. The model's picks are logged at 9:15 on each trading day the server is running.</p>
                 ) : (
-                    <div className="table-wrap"><table>
+                    <div className="table-wrap"><table aria-label="All logged picks">
                         <thead><tr><th>Date</th><th>Time</th><th>Stock</th><th>Side</th><th>Exp. net</th><th>Entry</th><th>Stop</th><th>Exit</th><th>Result</th><th>Net (your size)</th></tr></thead>
                         <tbody>{data.picks.map(p => {
                             const m = money.byId[`${p.date}:${p.symbol}`];
