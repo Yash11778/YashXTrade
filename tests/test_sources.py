@@ -182,3 +182,72 @@ def test_yahoo_429_sets_cooldown():
         y.chart("^BSESN")
     with pytest.raises(SourceError, match="rate-limited"):
         y.chart("^BSESN")
+
+
+def test_market_wide_endpoints_unwrap_nse_payloads(nse):
+    nse.session = FakeSession(
+        Resp({"total": {"data": [{"symbol": "AAA"}]}, "timestamp": "t1"}),
+        Resp({"data": [{"index": "NIFTY 50", "last": 1}, {"index": "NIFTY BANK", "last": 2}], "timestamp": "t2"}),
+        Resp({"data": [{"metadata": {"symbol": "AAA"}}, {}], "timestamp": "t3"}),
+    )
+    assert nse.stocks_traded() == ([{"symbol": "AAA"}], "t1")
+    idx, ts = nse.all_indices()
+    assert set(idx) == {"NIFTY 50", "NIFTY BANK"} and ts == "t2"
+    assert nse.pre_open() == ([{"symbol": "AAA"}, {}], "t3")
+
+
+def test_market_wide_endpoints_tolerate_empty_payloads(nse):
+    nse.session = FakeSession(Resp({}), Resp({}), Resp({}))
+    assert nse.stocks_traded() == ([], "")
+    assert nse.all_indices() == ({}, "")
+    assert nse.pre_open() == ([], "")
+
+
+def test_announcements_ignore_unexpected_shapes(nse):
+    nse.session = FakeSession(Resp([{"symbol": "AAA"}]), Resp({"error": "x"}))
+    assert nse.announcements() == [{"symbol": "AAA"}]
+    assert nse.announcements() == []
+
+
+def test_surveillance_merges_asm_and_gsm_lists(nse):
+    nse.session = FakeSession(
+        Resp({"longterm": {"data": [{"symbol": "AAA"}, {}]}, "shortterm": {"data": [{"symbol": "BBB"}]}}),
+        Resp([{"symbol": "CCC"}, {"symbol": ""}]),
+    )
+    assert nse.surveillance() == {"AAA", "BBB", "CCC"}
+
+
+def test_surveillance_handles_null_buckets(nse):
+    nse.session = FakeSession(Resp({"longterm": None}), Resp(None))
+    # a non-JSON GSM reply is an error, not a silently empty list
+    with pytest.raises(SourceError, match="non-JSON"):
+        nse.surveillance()
+
+
+def test_index_close_keys_rows_by_trimmed_name_and_none_on_404(nse):
+    text = "Index Name,Closing Index Value\nNifty 50 ,26000\nNifty Bank,59000\n"
+    nse.session = FakeSession(Resp(text=text))
+    rows = nse.index_close(date(2026, 1, 5))
+    assert rows["Nifty 50"]["Closing Index Value"] == "26000"
+    nse.session = FakeSession(Resp(status=404))
+    assert nse.index_close(date(2026, 1, 3)) is None
+
+
+def test_index_close_other_errors_are_raised(nse):
+    nse.session = FakeSession(Resp(status=500))
+    with pytest.raises(SourceError, match="500"):
+        nse.index_close(date(2026, 1, 5))
+
+
+def test_yahoo_http_error_and_empty_result_fall_through_hosts():
+    y = YahooClient()
+    y.session = FakeSession(Resp({}, 500), Resp({"chart": {"result": None}}))
+    with pytest.raises(SourceError, match="empty result"):
+        y.chart("^BSESN")
+    assert y.session.calls == 2 and y._blocked_until == 0.0   # no cooldown for non-429 failures
+
+
+def test_yahoo_second_host_can_rescue_a_failed_first_host():
+    y = YahooClient()
+    y.session = FakeSession(requests.ConnectionError("boom"), Resp(yahoo_payload()))
+    assert len(y.chart("^BSESN")["bars"]) == 1
