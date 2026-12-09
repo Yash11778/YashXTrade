@@ -12,9 +12,27 @@ No broker account is needed: data comes from NSE's public website endpoints
 
 | Page | What it shows |
 |---|---|
-| **Quant Picks** | The model's long/short list with entry (open), 3:15 PM exit, a 3σ disaster stop, expected return after costs, historical win rate for its score decile and the model's reasons. Position sizes and Dhan charges for your capital. |
+| **Quant Picks** | The model's long/short list with entry (open), 3:15 PM exit, a 3σ disaster stop (plus your own stop choice), expected return after costs, historical win rate for its score decile and the model's reasons. Position sizes and Dhan charges for your capital. |
 | **Index Desk** | Nifty 50 and Sensex: levels, opening range, option-chain stats (PCR, OI walls, max pain, ATM premiums). |
 | **Scorecard** | Every logged pick graded after the fact, by side, plus an entry-time study (open vs 9:15 / 9:20 / 9:30). |
+
+## How a day works
+
+1. **9:00–9:15 AM IST** – the model scores stocks on the pre-open auction
+   prices and shows indicative picks.
+2. **9:15 AM** – the picks are frozen and published to the Scorecard at the
+   open price. Picks are never published after 9:30; if the server starts
+   later, the day is shown as a replay only.
+3. **Through the day** – every pick is graded on each market snapshot (~20 s)
+   against its published 3σ disaster stop. There is no profit target.
+4. **3:15 PM** – anything still open is closed at the 3:15 price.
+5. **Market closed** – the model is run once on the last session using that
+   day's real open and graded against the real close (a *replay*, never
+   logged to the Scorecard).
+
+On Quant Picks you can choose your own stop-loss (Safe 2% cap, Balanced 3%
+cap or Wide 1.5σ) and position sizing; this changes the sizes and the
+replay grading you see in the browser, not the published pick.
 
 ## The model
 
@@ -56,6 +74,19 @@ cd frontend && npm install && npm run dev   # http://127.0.0.1:5173
 | `JWT_SECRET` | yes in production | Signs login tokens. If unset, an insecure dev default is used and a warning is logged. |
 | `GEMINI_API_KEY` | no | Enables the AI news read-out (mood, per-pick news verdicts). Without it, headlines still show and picks are marked model-only. |
 | `LIVE_ENGINE` | no | Set to `0` to start the API without the live market-data engine (useful for auth/UI work). |
+
+### API
+
+All `/api/live/*` routes need a bearer token from signup/login.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Accounts and sessions (MongoDB). |
+| `GET /api/auth/health` | Whether MongoDB is reachable. |
+| `GET /api/health` | Liveness check (no auth). |
+| `GET /api/live/state` | Current snapshot of the desk. |
+| `GET /api/live/stream` | The same snapshot pushed as Server-Sent Events. |
+| `GET /api/live/scorecard?days=30` | Graded history of published picks (`days` 1–365). |
 
 Run the tests (also run by GitHub Actions on every push to `main`):
 
