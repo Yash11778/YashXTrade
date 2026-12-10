@@ -163,7 +163,10 @@ def spearman(a: np.ndarray, b: np.ndarray) -> float:
 
 def tstat(x) -> float:
     x = np.asarray([v for v in x if np.isfinite(v)])
-    return float(x.mean() / x.std(ddof=1) * math.sqrt(len(x))) if len(x) > 2 and x.std() > 0 else float("nan")
+    # A constant series has float-noise std (~1e-17), not exactly 0 - treat it as no spread.
+    if len(x) <= 2 or x.std(ddof=1) <= 1e-12 * max(1.0, abs(x.mean())):
+        return float("nan")
+    return float(x.mean() / x.std(ddof=1) * math.sqrt(len(x)))
 
 
 def run(verbose: bool = True, features: list[str] | None = None,
