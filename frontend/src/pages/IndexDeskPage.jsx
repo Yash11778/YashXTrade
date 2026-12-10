@@ -7,7 +7,7 @@ const num = (v, d = 2) => (v == null || isNaN(v) ? '—' : Number(v).toLocaleStr
 function Bias({ bias, score, votes }) {
     const cls = bias === 'BULLISH' ? 'bull' : bias === 'BEARISH' ? 'bear' : 'side';
     return (
-        <div className={`bias ${cls}`}>
+        <div className={`bias ${cls}`} role="status">
             <div className="bias-label">{bias === 'SIDEWAYS' ? 'SIDEWAYS — no trade' : bias}</div>
             {score != null && <div className="bias-score">{score > 0 ? '+' : ''}{score} of {votes} signals</div>}
         </div>
@@ -47,12 +47,12 @@ function DeskCard({ d, open, name, error, ready }) {
             <div className="card desk-card">
                 <h2 style={{ fontSize: 18, marginBottom: 8 }}>{name}</h2>
                 {error ? (
-                    <p className="muted" style={{ fontSize: 13 }}>
+                    <p className="muted" role="alert" style={{ fontSize: 13 }}>
                         Unavailable right now — {error}. It retries automatically; nothing is shown rather than old numbers.
                     </p>
                 ) : ready ? (
                     <p className="muted" style={{ fontSize: 13 }}>No data for this session yet.</p>
-                ) : <><span className="spinner" /> Loading…</>}
+                ) : <span role="status"><span className="spinner" aria-hidden="true" /> Loading…</span>}
             </div>
         );
     }
@@ -78,7 +78,10 @@ function DeskCard({ d, open, name, error, ready }) {
             <ul className="votes">
                 {(d.votes || []).map(v => (
                     <li key={v.label}>
-                        <span className={`vote ${v.vote > 0 ? 'up' : v.vote < 0 ? 'down' : 'muted'}`}>{v.vote > 0 ? '▲' : v.vote < 0 ? '▼' : '•'}</span>
+                        <span className={`vote ${v.vote > 0 ? 'up' : v.vote < 0 ? 'down' : 'muted'}`}
+                              role="img" aria-label={v.vote > 0 ? 'bullish' : v.vote < 0 ? 'bearish' : 'neutral'}>
+                            {v.vote > 0 ? '▲' : v.vote < 0 ? '▼' : '•'}
+                        </span>
                         <span>{v.label}</span><span className="muted">{v.detail}</span>
                     </li>
                 ))}
