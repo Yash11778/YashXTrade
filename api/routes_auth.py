@@ -35,15 +35,19 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # ── Request / Response models ────────────────────────────────────────
 
+# Hard ceiling on the request body field only, so a huge "password" is turned
+# away with a 422 before any hashing work; the 72-byte rule is in password_problem.
+MAX_PASSWORD_CHARS = 1024
+
 class SignupRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    password: str
+    password: str = Field(max_length=MAX_PASSWORD_CHARS)
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=MAX_PASSWORD_CHARS)
 
 
 def _public_user(doc: dict) -> dict:

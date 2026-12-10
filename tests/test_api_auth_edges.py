@@ -68,3 +68,9 @@ def test_signup_login_and_me_report_503_when_database_is_down(client, db_down):
     assert client.post("/api/auth/login", json=login).status_code == 503
     token, _, _ = create_token(str(ObjectId()))
     assert client.get("/api/auth/me", headers=auth(token)).status_code == 503
+
+
+def test_oversized_password_is_rejected_before_hashing(client, fake_db):
+    body = {"email": "a@b.co", "password": "x" * 5000}
+    assert client.post("/api/auth/login", json=body).status_code == 422
+    assert client.post("/api/auth/signup", json={**body, "name": "A"}).status_code == 422
