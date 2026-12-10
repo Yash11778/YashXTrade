@@ -95,6 +95,12 @@ Run the tests (also run by GitHub Actions on every push to `main`):
 .venv/bin/python -m pytest -q
 ```
 
+Frontend money maths (position sizing, stops, charges, INR formatting) has its own tests:
+
+```bash
+cd frontend && npm ci && npm test
+```
+
 Rebuild the model:
 
 ```bash
