@@ -99,3 +99,12 @@ def test_replay_grades_stop_and_close(tr):
     assert tr.picks["SHORT"]["return_pct"] == 2.0
     assert tr.picks["WIN"]["source"] == "replay" and "actual" not in tr.picks["WIN"]
     assert run(tr.record_replay(picks, "2026-01-02")) == 0   # already stored
+
+
+def test_target_exit_for_long_and_short(tr):
+    run(tr.publish(new_pick("LNG", target=110.0), at(9, 15)))
+    run(tr.publish(new_pick("SHT", side="short", stop=105.0, target=90.0), at(9, 15)))
+    run(tr.evaluate({"LNG": 111.0, "SHT": 89.0}, at(10, 0)))
+    lng, sht = tr.picks["LNG"], tr.picks["SHT"]
+    assert lng["status"] == "target" and lng["exit_price"] == 110.0 and lng["return_pct"] == 10.0
+    assert sht["status"] == "target" and sht["exit_price"] == 90.0 and sht["return_pct"] == 10.0
