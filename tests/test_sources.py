@@ -251,3 +251,47 @@ def test_yahoo_second_host_can_rescue_a_failed_first_host():
     y = YahooClient()
     y.session = FakeSession(requests.ConnectionError("boom"), Resp(yahoo_payload()))
     assert len(y.chart("^BSESN")["bars"]) == 1
+
+
+def test_symbol_quote_ignores_a_malformed_price_band(nse):
+    nse.session = FakeSession(Resp({"equityResponse": [{
+        "metaData": {}, "tradeInfo": {}, "priceInfo": {"priceBand": "No Band"}}]}))
+    q = nse.symbol_quote("ACME")
+    assert q["lower_circuit"] is None and q["upper_circuit"] is None
+    nse.session = FakeSession(Resp({"equityResponse": [{
+        "metaData": {}, "tradeInfo": {}, "priceInfo": {"priceBand": "a-b"}}]}))
+    assert nse.symbol_quote("ACME")["upper_circuit"] is None
+
+
+def test_symbol_quote_reads_best_bid_and_ask_from_the_order_book(nse):
+    nse.session = FakeSession(Resp({"equityResponse": [{
+        "metaData": {}, "tradeInfo": {}, "priceInfo": {},
+        "orderBook": {"buyPrice1": 99.9, "sellPrice1": 100.1}}]}))
+    q = nse.symbol_quote("ACME")
+    assert (q["bid"], q["ask"]) == (99.9, 100.1)
+
+
+def test_index_chart_keeps_only_normal_market_points(nse):
+    nse.session = FakeSession(Resp({"data": {"grapthData": [
+        [1_767_604_500_000, 24000.5, "NM"], [1_767_604_560_000, 24001, "PO"], [1_767_604_620_000]]}}))
+    pts = nse.index_chart("NIFTY 50")
+    assert [p[1] for p in pts] == [24000.5]
+
+
+def test_index_chart_with_no_data_is_empty(nse):
+    nse.session = FakeSession(Resp({"data": None}))
+    assert nse.index_chart("NIFTY 50") == []
+
+
+def test_other_request_errors_become_source_errors_without_retry(nse):
+    nse.session = FakeSession(requests.exceptions.InvalidURL("bad url"))
+    with pytest.raises(SourceError, match="NSE request failed"):
+        nse.market_status()
+    assert nse.session.calls == 1
+
+
+def test_a_failed_retry_is_reported_as_a_source_error(nse):
+    nse.session = FakeSession(requests.Timeout("slow"), requests.ConnectionError("reset"))
+    with pytest.raises(SourceError, match="NSE request failed"):
+        nse.market_status()
+    assert nse.session.calls == 2
