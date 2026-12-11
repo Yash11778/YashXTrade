@@ -129,3 +129,11 @@ def test_analyze_idea_without_option_prices_still_names_the_option():
     prices, spot, prev = _downtrend()
     out = analyze("Nifty 50", pts(prices), spot, prev, datetime(2026, 1, 5, 11, 0), step=50)
     assert out["idea"]["premium"] is None and "cost" not in out["idea"]
+
+
+def test_analyze_sideways_inside_the_window_advises_staying_out():
+    prices = [20000] * 100
+    out = analyze("Nifty 50", pts(prices), {"last": prices[-1], "open": prices[0]},
+                  {"high": 20010, "low": 19990, "close": 20000}, datetime(2026, 1, 5, 11, 0), step=50)
+    assert out["bias"] == "SIDEWAYS"
+    assert out["idea"]["action"] == "No trade" and "Sideways" in out["idea"]["note"]
