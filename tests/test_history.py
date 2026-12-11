@@ -89,3 +89,19 @@ def test_bhav_day_does_not_cache_today(tmp_path, monkeypatch):
     monkeypatch.setattr(history, "CACHE", tmp_path)
     history._bhav_day(FakeNSE(bhav=BHAV), date.today())
     assert list(tmp_path.iterdir()) == []
+
+
+def test_equity_symbols_reads_first_column_and_skips_header_and_blank_lines():
+    class Resp:
+        text = "SYMBOL,NAME OF COMPANY, SERIES\nTCS,Tata Consultancy,EQ\n\n INFY ,Infosys,EQ\n"
+
+    class NSE:
+        ARCHIVES = "https://archives.example"
+
+        def _get(self, url):
+            self.url = url
+            return Resp()
+
+    nse = NSE()
+    assert history.equity_symbols(nse) == {"TCS", "INFY"}
+    assert nse.url.endswith("/content/equities/EQUITY_L.csv")
