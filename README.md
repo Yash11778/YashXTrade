@@ -55,6 +55,18 @@ mostly shorts. These are backtest results with known limitations (entries at
 the opening auction price, survivorship bias, many variants tried) — the live
 Scorecard is the real test. Nothing here is investment advice.
 
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `api/` | FastAPI app, auth routes and the live routes (`/api/live/*`). |
+| `auth/` | Password hashing, signed tokens and the MongoDB connection. |
+| `live/` | The live engine: NSE/Yahoo clients (`sources.py`), the scorer and pick builder (`quant_scorer.py`, `quant_desk.py`), pick tracking (`tracker.py`), Index Desk (`index_desk.py`), news (`news.py`) and the market-hours scheduler (`engine.py`). |
+| `quant/` | Research and training scripts, run offline on `data_daily/`. |
+| `quant_models/` | The trained LightGBM model and its calibration, loaded by the engine. |
+| `frontend/` | React + Vite app (pages in `src/pages`, formatters and sizing maths in `src/live/money.js`). |
+| `tests/` | Backend pytest suite; frontend tests are in `frontend/test`. |
+
 ## Run locally
 
 ```bash
