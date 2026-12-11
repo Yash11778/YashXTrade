@@ -74,3 +74,28 @@ def test_oversized_password_is_rejected_before_hashing(client, fake_db):
     body = {"email": "a@b.co", "password": "x" * 5000}
     assert client.post("/api/auth/login", json=body).status_code == 422
     assert client.post("/api/auth/signup", json={**body, "name": "A"}).status_code == 422
+
+
+def test_login_reports_503_when_the_session_cannot_be_stored(client, fake_db, monkeypatch):
+    client.post("/api/auth/signup", json=GOOD)
+
+    async def down(*a, **k):
+        raise PyMongoError("down")
+    monkeypatch.setattr(fake_db.sessions, "insert_one", down)
+    r = client.post("/api/auth/login", json={"email": GOOD["email"], "password": GOOD["password"]})
+    assert r.status_code == 503
+
+
+def test_logout_reports_503_when_the_session_cannot_be_revoked(client, fake_db, monkeypatch):
+    token = client.post("/api/auth/signup", json=GOOD).json()["token"]
+
+    async def down(*a, **k):
+        raise PyMongoError("down")
+    monkeypatch.setattr(fake_db.sessions, "delete_one", down)
+    assert client.post("/api/auth/logout", headers=auth(token)).status_code == 503
+
+
+def test_logout_revokes_the_token_for_good(client, fake_db):
+    token = client.post("/api/auth/signup", json=GOOD).json()["token"]
+    assert client.post("/api/auth/logout", headers=auth(token)).json() == {"ok": True}
+    assert client.get("/api/auth/me", headers=auth(token)).status_code == 401
