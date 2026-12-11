@@ -11,13 +11,13 @@ function Settings({ settings, update }) {
     return (
         <div className="live-settings">
             <div className="form-group">
-                <label className="form-label">Capital (₹)</label>
-                <input className="form-input" type="number" min="1000" step="500" value={settings.capital}
+                <label className="form-label" htmlFor="set-capital">Capital (₹)</label>
+                <input id="set-capital" className="form-input" type="number" min="1000" step="500" value={settings.capital}
                     onChange={e => update({ capital: Math.max(0, Number(e.target.value) || 0) })} />
             </div>
             <div className="form-group">
-                <label className="form-label">Position size</label>
-                <select className="form-select" value={settings.sizing}
+                <label className="form-label" htmlFor="set-sizing">Position size</label>
+                <select id="set-sizing" className="form-select" value={settings.sizing}
                     onChange={e => update({ sizing: e.target.value })}>
                     <option value="split">Split capital across all picks (as tested)</option>
                     <option value="risk">By risk to the stop-loss</option>
@@ -25,30 +25,30 @@ function Settings({ settings, update }) {
             </div>
             {settings.sizing === 'risk' && (
                 <div className="form-group">
-                    <label className="form-label">Risk per trade</label>
-                    <select className="form-select" value={settings.riskPct}
+                    <label className="form-label" htmlFor="set-risk">Risk per trade</label>
+                    <select id="set-risk" className="form-select" value={settings.riskPct}
                         onChange={e => update({ riskPct: Number(e.target.value) })}>
                         {[0.5, 1, 1.5, 2].map(v => <option key={v} value={v}>{v}% of capital</option>)}
                     </select>
                 </div>
             )}
             <div className="form-group">
-                <label className="form-label">Stop-loss</label>
-                <select className="form-select" value={settings.stopMode}
+                <label className="form-label" htmlFor="set-stop">Stop-loss</label>
+                <select id="set-stop" className="form-select" value={settings.stopMode}
                     onChange={e => update({ stopMode: e.target.value })}>
                     {STOP_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
                 </select>
             </div>
             <div className="form-group">
-                <label className="form-label">Trade top</label>
-                <select className="form-select" value={settings.maxPicks}
+                <label className="form-label" htmlFor="set-maxpicks">Trade top</label>
+                <select id="set-maxpicks" className="form-select" value={settings.maxPicks}
                     onChange={e => update({ maxPicks: Number(e.target.value) })}>
                     {[3, 5, 8, 10, 20].map(v => <option key={v} value={v}>{v} picks (confirmed first)</option>)}
                 </select>
             </div>
             <div className="form-group">
-                <label className="form-label">Leverage</label>
-                <select className="form-select" value={settings.leverage}
+                <label className="form-label" htmlFor="set-leverage">Leverage</label>
+                <select id="set-leverage" className="form-select" value={settings.leverage}
                     onChange={e => update({ leverage: Number(e.target.value) })}>
                     <option value={1}>None (1×)</option>
                     <option value={2}>2×</option>
