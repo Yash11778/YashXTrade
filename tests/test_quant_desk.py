@@ -94,3 +94,13 @@ def test_explain_leads_with_market_context_and_flags_volatile():
     assert out[0].startswith("Market-wide setup")
     assert any(s.startswith("Volatile") for s in out)
     assert any(s.startswith("Opened +0.5%") for s in out)
+
+
+def test_short_stop_clamped_to_upper_circuit():
+    p, _ = pick(make_row(exp_ret=-0.01), side="short", quote={"upper_circuit": 105.6, "lower_circuit": 80.0})
+    assert p["stop"] == 105.6
+
+
+def test_pick_rejected_when_circuit_leaves_no_room_for_the_stop():
+    p, why = pick(quote={"lower_circuit": 99.5, "upper_circuit": 120.0})
+    assert p is None and why == "circuit band tighter than its volatility"
