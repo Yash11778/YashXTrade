@@ -65,3 +65,12 @@ def test_live_engine_can_be_disabled(monkeypatch, engine_calls):
     with TestClient(app_mod.app):
         pass
     assert "start" not in engine_calls and "stop" in engine_calls
+
+
+def test_cors_origins_default_open_and_configurable(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert app_mod.cors_origins() == ["*"]
+    monkeypatch.setenv("CORS_ORIGINS", " https://a.example ,https://b.example,, ")
+    assert app_mod.cors_origins() == ["https://a.example", "https://b.example"]
+    monkeypatch.setenv("CORS_ORIGINS", " , ")
+    assert app_mod.cors_origins() == ["*"]

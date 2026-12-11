@@ -73,6 +73,7 @@ cd frontend && npm install && npm run dev   # http://127.0.0.1:5173
 | `MONGODB_DB` | no | Database name (default `quantlabs`). |
 | `JWT_SECRET` | yes in production | Signs login tokens. If unset, an insecure dev default is used and a warning is logged. |
 | `GEMINI_API_KEY` | no | Enables the AI news read-out (mood, per-pick news verdicts). Without it, headlines still show and picks are marked model-only. |
+| `CORS_ORIGINS` | no | Comma-separated browser origins allowed to call the API (e.g. your frontend URL). Defaults to any origin. |
 | `LIVE_ENGINE` | no | Set to `0` to start the API without the live market-data engine (useful for auth/UI work). |
 
 ### API

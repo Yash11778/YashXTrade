@@ -26,6 +26,15 @@ from live.engine import engine as live_engine
 log = logging.getLogger("yashxtrade")
 
 
+def cors_origins() -> list[str]:
+    """Browser origins allowed to call the API: ``CORS_ORIGINS`` (comma
+    separated) or, when unset, any origin. Sessions use bearer tokens rather
+    than cookies, so an open default is safe; set it to lock the API down to
+    your frontend's URL."""
+    raw = os.environ.get("CORS_ORIGINS", "")
+    return [o.strip() for o in raw.split(",") if o.strip()] or ["*"]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Prepare Mongo indexes at boot, but never block startup on the DB.
@@ -66,7 +75,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tighten in production
+    allow_origins=cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
