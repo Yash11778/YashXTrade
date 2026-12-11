@@ -98,6 +98,7 @@ export default function ScorecardPage() {
                     <option value={7}>Last 7 days</option>
                     <option value={30}>Last 30 days</option>
                     <option value={90}>Last 90 days</option>
+                    <option value={365}>Last year</option>
                 </select>
                 <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading} aria-busy={loading}>{loading ? 'Loading…' : '↻ Refresh'}</button>
                 <span className="muted" style={{ fontSize: 12 }}>
