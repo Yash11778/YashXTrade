@@ -25,7 +25,7 @@ export default function NewsPanel() {
             <div className="news-context">
                 {gift?.last != null && (
                     <div><span>GIFT Nifty</span><strong>{Number(gift.last).toLocaleString('en-IN')}</strong>
-                        <small className={gift.pchange >= 0 ? 'up' : 'down'}>{gift.pchange >= 0 ? '+' : ''}{gift.pchange}%</small>
+                        {gift.pchange != null && <small className={gift.pchange >= 0 ? 'up' : 'down'}>{gift.pchange >= 0 ? '+' : ''}{gift.pchange}%</small>}
                         <small className="muted">{gift.time}</small></div>
                 )}
                 {fx?.last != null && (
@@ -44,17 +44,18 @@ export default function NewsPanel() {
                 <ul className="news-drivers">{view.drivers.map((d, i) => <li key={i}>{d}</li>)}</ul>
             )}
 
+            {heads.length === 0 && <p className="muted" role="status">No headlines available right now.</p>}
             <ul className="news-list">
                 {heads.slice(0, all ? heads.length : 6).map((h, i) => (
                     <li key={i}>
                         <span className="tag">{h.theme}</span>
-                        <a href={h.url} target="_blank" rel="noreferrer">{h.title}</a>
+                        <a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>
                         <small className="muted">{h.source} · {ago(h.time, now)}</small>
                     </li>
                 ))}
             </ul>
             {heads.length > 6 && (
-                <button className="pick-why" onClick={() => setAll(a => !a)}>{all ? 'Show fewer' : `Show all ${heads.length} headlines`}</button>
+                <button className="pick-why" aria-expanded={all} onClick={() => setAll(a => !a)}>{all ? 'Show fewer' : `Show all ${heads.length} headlines`}</button>
             )}
             <p className="live-foot" style={{ marginBottom: 0 }}>
                 The model already reacts to overnight news through the opening gap. Headlines and the AI mood are context:
