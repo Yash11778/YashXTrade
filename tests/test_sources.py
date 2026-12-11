@@ -295,3 +295,19 @@ def test_a_failed_retry_is_reported_as_a_source_error(nse):
     with pytest.raises(SourceError, match="NSE request failed"):
         nse.market_status()
     assert nse.session.calls == 2
+
+
+def test_requests_are_spaced_by_the_minimum_gap(nse, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(sources.time, "sleep", sleeps.append)
+    nse.MIN_GAP = 5.0
+    nse.session = FakeSession(Resp({}), Resp({}))
+    nse._get("https://x/a")
+    nse._get("https://x/b")
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= 5.0
+
+
+def test_bhavcopy_reraises_non_404_errors(nse):
+    nse.session = FakeSession(Resp({}, 500))
+    with pytest.raises(SourceError, match="500"):
+        nse.bhavcopy(date(2026, 1, 5))
