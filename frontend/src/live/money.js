@@ -148,11 +148,14 @@ export function useSettings() {
 export const inr = (v, d = 2) =>
     v == null || isNaN(v) ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 
+// A value that rounds to zero at the shown precision is shown as plain 0, never "−₹0.00" / "-0.00%".
+const roundsToZero = (v, d) => Number(Number(v).toFixed(d)) === 0;
+
 export const signedInr = v =>
-    v == null || isNaN(v) ? '—' : `${v >= 0 ? '+' : '−'}${inr(Math.abs(v))}`;
+    v == null || isNaN(v) ? '—' : `${v >= 0 || roundsToZero(v, 2) ? '+' : '−'}${inr(Math.abs(v))}`;
 
 export const pct = (v, d = 2) =>
-    v == null || isNaN(v) ? '—' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(d)}%`;
+    v == null || isNaN(v) ? '—' : `${v >= 0 || roundsToZero(v, d) ? '+' : ''}${Math.abs(Number(v)) < 0.5 * 10 ** -d ? (0).toFixed(d) : Number(v).toFixed(d)}%`;
 
 export const timeOf = iso => {
     const d = iso ? new Date(iso) : null;

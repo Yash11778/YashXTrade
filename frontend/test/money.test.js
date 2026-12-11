@@ -87,6 +87,14 @@ test('formatters show a dash for missing values and use Indian digit grouping', 
     assert.equal(timeOf('garbage'), '—');
 });
 
+test('values that round to zero are not shown with a minus sign', () => {
+    assert.equal(pct(-0.001), '+0.00%');
+    assert.equal(pct(-0.004, 2), '+0.00%');
+    assert.equal(pct(-0.006, 2), '-0.01%');
+    assert.equal(signedInr(-0.004), '+₹0.00');
+    assert.equal(signedInr(-0.01), '−₹0.01');
+});
+
 test('replayResult: a touched stop exits at the stop, otherwise at the close', () => {
     const pick = { entry: 100, side: 'long', sigma_pct: 5, cost_pct: 0.1 };
     assert.equal(replayResult(pick, 'safe'), null);
