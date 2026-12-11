@@ -69,3 +69,26 @@ def test_fetch_raises_on_server_errors(monkeypatch):
     monkeypatch.setattr(hd.requests, "get", lambda *a, **k: Resp(500))
     with pytest.raises(hd.requests.HTTPError):
         hd.fetch("X")
+
+
+def test_main_resumes_skips_failures_and_saves_only_real_frames(tmp_path, monkeypatch):
+    import pandas as pd
+    out = tmp_path / "hourly"
+    monkeypatch.setattr(hd, "OUT", out)
+    monkeypatch.setattr(hd, "PAUSE", 0)
+    monkeypatch.setattr(hd.time, "sleep", lambda s: None)
+    monkeypatch.setattr(hd, "universe", lambda n: ["DONE", "GOOD", "EMPTY", "BROKEN"])
+    out.mkdir()
+    (out / "DONE.csv.gz").write_text("already downloaded")
+    fetched = []
+
+    def fake_fetch(sym):
+        fetched.append(sym)
+        if sym == "BROKEN":
+            raise hd.requests.ConnectionError("reset")
+        return pd.DataFrame({"c": [1.0]}) if sym == "GOOD" else None
+    monkeypatch.setattr(hd, "fetch", fake_fetch)
+    hd.main(10)
+    assert fetched == ["GOOD", "EMPTY", "BROKEN"]          # DONE was not fetched again
+    assert sorted(p.name for p in out.iterdir()) == ["DONE.csv.gz", "GOOD.csv.gz"]
+    assert (out / "DONE.csv.gz").read_text() == "already downloaded"
