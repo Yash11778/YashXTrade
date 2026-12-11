@@ -173,3 +173,13 @@ export function replayResult(pick, stopMode) {
     const net = ((exit - pick.entry) / pick.entry) * (short ? -1 : 1) * 100 - (pick.cost_pct ?? 0);
     return { hit, exit, net };
 }
+
+/** "5m ago" / "3h ago" / "2d ago" for an ISO time; '' when it is missing or malformed. */
+export function ago(iso, now) {
+    const t = iso ? new Date(iso).getTime() : NaN;
+    if (isNaN(t)) return '';
+    const m = Math.max(0, Math.round((now - t) / 60000));
+    if (m < 60) return `${m}m ago`;
+    const h = Math.round(m / 60);
+    return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+}

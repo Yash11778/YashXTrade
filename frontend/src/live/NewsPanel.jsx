@@ -1,13 +1,6 @@
 import { useState } from 'react';
 import { useLive, useNow } from './LiveFeed';
-
-export function ago(iso, now) {
-    if (!iso) return '';
-    const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
-    if (m < 60) return `${m}m ago`;
-    const h = Math.round(m / 60);
-    return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
-}
+import { ago } from './money';
 
 const MOOD = { 'risk-on': 'bull', 'risk-off': 'bear', mixed: 'side' };
 

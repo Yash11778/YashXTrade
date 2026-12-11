@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import FeedStatus from '../live/FeedStatus';
 import { useLive, useNow } from '../live/LiveFeed';
-import NewsPanel, { ago } from '../live/NewsPanel';
-import { useSettings, planFor, topPicks, rankPicks, stopHit, replayResult, slotSize, STOP_OPTIONS, stopInfo, inr, signedInr, pct } from '../live/money';
+import NewsPanel from '../live/NewsPanel';
+import { useSettings, planFor, topPicks, rankPicks, stopHit, replayResult, slotSize, STOP_OPTIONS, stopInfo, inr, signedInr, pct, ago } from '../live/money';
 
 const MODE_BANNER = { replay: 'warn', closed: 'warn', starting: '', waiting: '', auction: 'info', live: '' };
 

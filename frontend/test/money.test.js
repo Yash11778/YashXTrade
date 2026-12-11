@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     charges, quantity, netPnl, stopFor, stopHit, slotSize, planFor,
-    rankPicks, topPicks, inr, signedInr, pct, timeOf, replayResult,
+    rankPicks, topPicks, inr, signedInr, pct, timeOf, replayResult, ago,
 } from '../src/live/money.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} !~ ${b}`);
@@ -104,4 +104,14 @@ test('replayResult: a touched stop exits at the stop, otherwise at the close', (
     const held = replayResult({ ...pick, actual: { high: 103, low: 99, close: 102 } }, 'safe');
     assert.deepEqual([held.hit, held.exit], [false, 102]);
     near(held.net, 1.9);
+});
+
+test('ago: minutes, hours, days, never in the future, blank for bad input', () => {
+    const now = Date.parse('2026-01-05T10:00:00Z');
+    assert.equal(ago('2026-01-05T09:55:00Z', now), '5m ago');
+    assert.equal(ago('2026-01-05T07:00:00Z', now), '3h ago');
+    assert.equal(ago('2026-01-03T10:00:00Z', now), '2d ago');
+    assert.equal(ago('2026-01-05T10:05:00Z', now), '0m ago');
+    assert.equal(ago(null, now), '');
+    assert.equal(ago('garbage', now), '');
 });
